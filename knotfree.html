@@ -1,0 +1,708 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Knot Free</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{width:100%;height:100%;overflow:hidden;background:#070b12;
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    user-select:none;-webkit-user-select:none;touch-action:none}
+  #stage{position:fixed;inset:0}
+  canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+
+  .bar{position:absolute;left:0;right:0;display:flex;align-items:center;
+    justify-content:space-between;padding:max(14px,env(safe-area-inset-top)) 18px 0;
+    pointer-events:none;z-index:5}
+  .bar.top{top:0}
+  .pill{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.10);
+    border-radius:999px;padding:7px 15px;color:#cfe3ee;font-size:14px;font-weight:600;
+    letter-spacing:.3px;backdrop-filter:blur(8px)}
+  .pill b{color:#fff;font-weight:700}
+  #crossLabel b{color:#ffb089}
+  #crossLabel.clear b{color:#5ad1c0}
+
+  #hint{position:absolute;left:50%;transform:translateX(-50%);
+    bottom:max(22px,env(safe-area-inset-bottom));z-index:6;
+    background:rgba(90,209,192,.12);border:1px solid rgba(90,209,192,.45);
+    color:#8ff0e2;border-radius:999px;padding:11px 22px;font-size:15px;font-weight:700;
+    letter-spacing:.4px;cursor:pointer;backdrop-filter:blur(8px);
+    transition:transform .12s ease,opacity .2s ease}
+  #hint:active{transform:translateX(-50%) scale(.95)}
+  #hint[disabled]{opacity:.35;pointer-events:none}
+  #hint .ad{font-size:10px;opacity:.75;margin-left:7px;vertical-align:1px;
+    border:1px solid currentColor;border-radius:4px;padding:1px 4px}
+
+  #toast{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) scale(.85);
+    z-index:8;text-align:center;opacity:0;pointer-events:none;transition:opacity .25s ease,transform .25s ease}
+  #toast.show{opacity:1;transform:translate(-50%,-50%) scale(1)}
+  #toast .big{font-size:clamp(28px,8vmin,56px);font-weight:800;color:#fff;letter-spacing:-.5px;
+    text-shadow:0 4px 40px rgba(90,209,192,.5)}
+  #toast .sub{margin-top:8px;font-size:clamp(13px,3.4vmin,18px);color:#8ff0e2;font-weight:600}
+
+  #intro{position:absolute;inset:0;z-index:10;display:flex;flex-direction:column;
+    align-items:center;justify-content:center;gap:26px;padding:28px;text-align:center;
+    background:radial-gradient(ellipse at 50% 42%,#13203a 0%,#070b12 72%)}
+  #intro h1{font-size:clamp(34px,11vmin,74px);font-weight:800;letter-spacing:-1.5px;
+    color:#fff;line-height:.95}
+  #intro h1 span{color:#5ad1c0}
+  #intro p{max-width:min(440px,86vw);color:#9fb6c6;font-size:clamp(14px,3.8vmin,18px);line-height:1.5}
+  #play{background:#5ad1c0;color:#06221d;border:0;border-radius:999px;
+    padding:15px 46px;font-size:18px;font-weight:800;letter-spacing:.5px;cursor:pointer;
+    box-shadow:0 10px 40px rgba(90,209,192,.3);transition:transform .12s ease}
+  #play:active{transform:scale(.95)}
+  #intro.hide{opacity:0;pointer-events:none;transition:opacity .35s ease}
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="c"></canvas>
+
+  <div class="bar top">
+    <div class="pill" id="lvlLabel">Level <b>1</b></div>
+    <div class="pill" id="crossLabel">Crossings <b>0</b></div>
+  </div>
+
+  <button id="hint">Untangle one<span class="ad">AD</span></button>
+
+  <div id="toast"><div class="big"></div><div class="sub"></div></div>
+
+  <div id="intro">
+    <h1>Knot<span>Free</span></h1>
+    <p>Drag the dots until no lines cross. Every puzzle can be untangled.</p>
+    <button id="play">Play</button>
+  </div>
+</div>
+
+<!-- Playables SDK. Provided by YouTube at runtime; absent when hosted elsewhere,
+     so every call in sdk.js is guarded. Confirm this URL in the Developer Portal
+     docs before the portal upload. -->
+<script src="https://www.youtube.com/game_api/v1" onerror="window.__noSdk=1"></script>
+<script>
+/* Playables SDK wrapper.
+   Every YouTube call is optional: when `ytgame` is missing (itch.io, GitHub Pages,
+   local testing) the game still runs and falls back to localStorage. */
+(function (global) {
+  'use strict';
+
+  var sdk = (typeof ytgame !== 'undefined' && ytgame) ? ytgame : null;
+  var LS_KEY = 'knotfree.save.v1';
+
+  // Cloud saves: loadData MUST resolve before the first saveData call.
+  var loaded = false;
+  var pendingSave = null;
+  var saveTimer = null;
+
+  var PX = {
+    inPlayables: !!(sdk && sdk.IN_PLAYABLES_ENV),
+
+    /* ---- lifecycle ---- */
+    firstFrameReady: function () {
+      try { sdk && sdk.game && sdk.game.firstFrameReady(); } catch (e) { PX.warn(e); }
+    },
+    // Call ONLY when the player can actually interact. Calling it while a loading
+    // or splash screen is up fails certification.
+    gameReady: function () {
+      try { sdk && sdk.game && sdk.game.gameReady(); } catch (e) { PX.warn(e); }
+    },
+    onPause: function (fn) {
+      try { sdk && sdk.system && sdk.system.onPause(fn); } catch (e) { PX.warn(e); }
+    },
+    onResume: function (fn) {
+      try { sdk && sdk.system && sdk.system.onResume(fn); } catch (e) { PX.warn(e); }
+    },
+
+    /* ---- audio: YouTube owns the mute switch, the game never draws its own ---- */
+    audioEnabled: function () {
+      try {
+        if (sdk && sdk.system && typeof sdk.system.isAudioEnabled === 'function') {
+          return sdk.system.isAudioEnabled();
+        }
+      } catch (e) { PX.warn(e); }
+      return true;
+    },
+    onAudioChange: function (fn) {
+      try { sdk && sdk.system && sdk.system.onAudioEnabledChange(fn); } catch (e) { PX.warn(e); }
+    },
+
+    language: function () {
+      try { return (sdk && sdk.system && sdk.system.getLanguage()) || 'en'; }
+      catch (e) { return 'en'; }
+    },
+
+    /* ---- save / load ---- */
+    load: function () {
+      if (sdk && sdk.game && typeof sdk.game.loadData === 'function') {
+        return sdk.game.loadData().then(function (raw) {
+          loaded = true;
+          return parse(raw);
+        }, function (err) {
+          PX.warn(err); loaded = true; return parse(localGet());
+        });
+      }
+      loaded = true;
+      return Promise.resolve(parse(localGet()));
+    },
+
+    // Debounced: cloud saves are rate-limited and capped at 3 MiB.
+    save: function (obj) {
+      pendingSave = obj;
+      localSet(JSON.stringify(obj));
+      if (saveTimer) return;
+      saveTimer = setTimeout(function () {
+        saveTimer = null;
+        if (!loaded || pendingSave === null) return;
+        var data = JSON.stringify(pendingSave);
+        pendingSave = null;
+        try {
+          if (sdk && sdk.game && typeof sdk.game.saveData === 'function') {
+            sdk.game.saveData(data).catch(PX.warn);
+          }
+        } catch (e) { PX.warn(e); }
+      }, 1200);
+    },
+
+    /* ---- analytics ---- */
+    logLevel: function (level, seconds) {
+      try {
+        sdk && sdk.events && sdk.events.logCoreEvent &&
+          sdk.events.logCoreEvent('LEVEL_COMPLETED', { level: level, seconds: seconds });
+      } catch (e) { PX.warn(e); }
+    },
+    sendScore: function (value) {
+      try {
+        sdk && sdk.engagement && sdk.engagement.sendScore &&
+          sdk.engagement.sendScore({ value: Math.max(0, Math.floor(value)) });
+      } catch (e) { PX.warn(e); }
+    },
+
+    /* ---- ads ----
+       Interstitial: only at a natural break (level complete), never mid-play,
+       and never used to hand out a reward.
+       Rewarded: strictly opt-in, and play continues normally if it is unavailable. */
+    interstitial: function () {
+      try {
+        if (sdk && sdk.ads && typeof sdk.ads.requestInterstitialAd === 'function') {
+          return sdk.ads.requestInterstitialAd().catch(function (e) { PX.warn(e); });
+        }
+      } catch (e) { PX.warn(e); }
+      return Promise.resolve();
+    },
+    rewarded: function (rewardId) {
+      try {
+        if (sdk && sdk.ads && typeof sdk.ads.requestRewardedAd === 'function') {
+          return sdk.ads.requestRewardedAd(rewardId).then(function (earned) {
+            return !!earned;
+          }, function (e) { PX.warn(e); return false; });
+        }
+      } catch (e) { PX.warn(e); }
+      // No SDK (hosted outside YouTube): the hint is simply given for free.
+      return Promise.resolve(true);
+    },
+    hasRewarded: function () {
+      return !!(sdk && sdk.ads && typeof sdk.ads.requestRewardedAd === 'function');
+    },
+
+    /* ---- health ---- */
+    err: function (e) { try { sdk && sdk.health && sdk.health.logError(); } catch (_) {} console.error(e); },
+    warn: function (e) { try { sdk && sdk.health && sdk.health.logWarning(); } catch (_) {} console.warn(e); }
+  };
+
+  function parse(raw) {
+    if (!raw) return null;
+    try { return JSON.parse(raw); } catch (e) { return null; }
+  }
+  function localGet() {
+    try { return localStorage.getItem(LS_KEY); } catch (e) { return null; }
+  }
+  function localSet(v) {
+    try { localStorage.setItem(LS_KEY, v); } catch (e) {}
+  }
+
+  global.PX = PX;
+})(window);
+
+</script>
+<script>
+/* Knot Free - untangle the graph. Original work, no third-party assets:
+   every shape, level and sound is generated at runtime. */
+(function () {
+  'use strict';
+
+  var cv = document.getElementById('c');
+  var ctx = cv.getContext('2d');
+  var elLvl = document.querySelector('#lvlLabel b');
+  var elCross = document.querySelector('#crossLabel b');
+  var elCrossBox = document.getElementById('crossLabel');
+  var elHint = document.getElementById('hint');
+  var elIntro = document.getElementById('intro');
+  var elPlay = document.getElementById('play');
+  var elToast = document.getElementById('toast');
+
+  var W = 0, H = 0, DPR = 1;
+  var field = 0, ox = 0, oy = 0;          // play square on screen
+  var R = 12, HIT = 26;
+
+  var S = {
+    level: 1,
+    best: 1,
+    nodes: [],            // {x,y} normalised 0..1, plus tx/ty while animating
+    edges: [],            // [a,b]
+    crossEdges: null,     // Set of edge indices currently crossing
+    crossCount: 0,
+    drag: -1,
+    pointer: null,
+    solved: false,
+    running: false,
+    paused: false,
+    t0: 0,
+    pulse: 0,
+    bits: []              // solve particles
+  };
+
+  /* ---------------- canvas ---------------- */
+  function resize() {
+    DPR = Math.min(window.devicePixelRatio || 1, 2.5);
+    W = cv.clientWidth; H = cv.clientHeight;
+    cv.width = Math.round(W * DPR); cv.height = Math.round(H * DPR);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    // Short or very wide viewports get proportionally smaller chrome so the
+    // board keeps as much room as possible (required: usable from 9:32 to 32:9).
+    var top = Math.min(74, Math.max(34, H * 0.13));
+    var bot = Math.min(96, Math.max(46, H * 0.17));
+    var availH = Math.max(110, H - top - bot);
+    field = Math.min(W * 0.92, availH);
+    ox = (W - field) / 2;
+    oy = top + (availH - field) / 2;
+    R = Math.max(8, field * 0.027);
+    HIT = Math.max(24, field * 0.075);
+  }
+  window.addEventListener('resize', resize);
+  window.addEventListener('orientationchange', function () { setTimeout(resize, 120); });
+
+  function sx(n) { return ox + n.x * field; }
+  function sy(n) { return oy + n.y * field; }
+
+  /* ---------------- puzzle generation ----------------
+     Build a planar triangulation (start from a triangle, repeatedly drop a point
+     inside a face and join it to that face's corners). That guarantees the graph
+     HAS a crossing-free layout, so every level is solvable. Then thin the edges
+     out and scatter the nodes around a circle to tangle it. */
+  function key(a, b) { return a < b ? a + ',' + b : b + ',' + a; }
+
+  function genPuzzle(n) {
+    var pts = [{ x: 0.50, y: 0.10 }, { x: 0.10, y: 0.86 }, { x: 0.90, y: 0.86 }];
+    var tris = [[0, 1, 2]];
+    var eset = {};
+    eset[key(0, 1)] = 1; eset[key(1, 2)] = 1; eset[key(0, 2)] = 1;
+
+    while (pts.length < n) {
+      var ti = (Math.random() * tris.length) | 0;
+      var t = tris[ti], a = t[0], b = t[1], c = t[2];
+      var r1 = Math.random(), r2 = Math.random();
+      if (r1 + r2 > 1) { r1 = 1 - r1; r2 = 1 - r2; }
+      var p = {
+        x: pts[a].x + r1 * (pts[b].x - pts[a].x) + r2 * (pts[c].x - pts[a].x),
+        y: pts[a].y + r1 * (pts[b].y - pts[a].y) + r2 * (pts[c].y - pts[a].y)
+      };
+      // nudge toward the face centre so points never sit on an edge
+      var cx = (pts[a].x + pts[b].x + pts[c].x) / 3, cy = (pts[a].y + pts[b].y + pts[c].y) / 3;
+      p.x += (cx - p.x) * 0.3; p.y += (cy - p.y) * 0.3;
+      var i = pts.length; pts.push(p);
+      tris.splice(ti, 1, [a, b, i], [b, c, i], [a, c, i]);
+      eset[key(a, i)] = 1; eset[key(b, i)] = 1; eset[key(c, i)] = 1;
+    }
+
+    var edges = Object.keys(eset).map(function (s) {
+      var p = s.split(','); return [+p[0], +p[1]];
+    });
+    edges = thin(edges, n);
+    return { pts: pts, edges: edges };
+  }
+
+  // Drop ~30% of the edges, keeping every node at degree >= 2 and the graph connected.
+  function thin(edges, n) {
+    var target = Math.max(n + 2, Math.round(edges.length * 0.7));
+    var order = edges.map(function (e, i) { return i; });
+    for (var i = order.length - 1; i > 0; i--) {
+      var j = (Math.random() * (i + 1)) | 0; var t = order[i]; order[i] = order[j]; order[j] = t;
+    }
+    var dead = {};
+    var deg = new Array(n).fill(0);
+    edges.forEach(function (e) { deg[e[0]]++; deg[e[1]]++; });
+    var left = edges.length;
+
+    for (var k = 0; k < order.length && left > target; k++) {
+      var idx = order[k], e = edges[idx];
+      if (deg[e[0]] <= 2 || deg[e[1]] <= 2) continue;
+      dead[idx] = 1; deg[e[0]]--; deg[e[1]]--; left--;
+      if (!connected(edges, dead, n)) { delete dead[idx]; deg[e[0]]++; deg[e[1]]++; left++; }
+    }
+    return edges.filter(function (e, i) { return !dead[i]; });
+  }
+
+  function connected(edges, dead, n) {
+    var adj = []; for (var i = 0; i < n; i++) adj.push([]);
+    edges.forEach(function (e, i) { if (!dead[i]) { adj[e[0]].push(e[1]); adj[e[1]].push(e[0]); } });
+    var seen = new Array(n).fill(false), q = [0], c = 0;
+    seen[0] = true;
+    while (q.length) {
+      var v = q.pop(); c++;
+      for (var m = 0; m < adj[v].length; m++) if (!seen[adj[v][m]]) { seen[adj[v][m]] = true; q.push(adj[v][m]); }
+    }
+    return c === n;
+  }
+
+  // Scatter the nodes around a circle: reads as a tangle instantly.
+  function scatter(nodes) {
+    var n = nodes.length;
+    var order = nodes.map(function (_, i) { return i; });
+    for (var i = n - 1; i > 0; i--) {
+      var j = (Math.random() * (i + 1)) | 0; var t = order[i]; order[i] = order[j]; order[j] = t;
+    }
+    var rad = 0.40;
+    order.forEach(function (ni, slot) {
+      var ang = (slot / n) * Math.PI * 2 - Math.PI / 2;
+      var jitter = 0.94 + Math.random() * 0.12;
+      nodes[ni].x = 0.5 + Math.cos(ang) * rad * jitter;
+      nodes[ni].y = 0.5 + Math.sin(ang) * rad * jitter;
+    });
+  }
+
+  /* ---------------- crossings ---------------- */
+  function ccw(a, b, c) { return (c.y - a.y) * (b.x - a.x) > (b.y - a.y) * (c.x - a.x); }
+  function crosses(p1, p2, p3, p4) {
+    return ccw(p1, p3, p4) !== ccw(p2, p3, p4) && ccw(p1, p2, p3) !== ccw(p1, p2, p4);
+  }
+
+  function computeCrossings(nodes, edges) {
+    var set = {}, count = 0;
+    for (var i = 0; i < edges.length; i++) {
+      for (var j = i + 1; j < edges.length; j++) {
+        var a = edges[i], b = edges[j];
+        if (a[0] === b[0] || a[0] === b[1] || a[1] === b[0] || a[1] === b[1]) continue;
+        if (crosses(nodes[a[0]], nodes[a[1]], nodes[b[0]], nodes[b[1]])) {
+          set[i] = 1; set[j] = 1; count++;
+        }
+      }
+    }
+    return { set: set, count: count };
+  }
+
+  function refresh(silent) {
+    var r = computeCrossings(S.nodes, S.edges);
+    var before = S.crossCount;
+    S.crossEdges = r.set; S.crossCount = r.count;
+    elCross.textContent = r.count;
+    elCrossBox.classList.toggle('clear', r.count === 0);
+    if (!silent && r.count < before) blip(520 + Math.random() * 60, 0.05, 0.1);
+    if (r.count === 0 && !S.solved && S.running) win();
+  }
+
+  /* ---------------- levels ---------------- */
+  function nodeCountFor(level) {
+    return Math.min(16, 5 + Math.floor((level - 1) * 0.8));
+  }
+
+  function loadLevel(level) {
+    S.level = level;
+    S.solved = false;
+    S.drag = -1;
+    S.bits.length = 0;
+    elLvl.textContent = level;
+    var n = nodeCountFor(level);
+    var p = genPuzzle(n);
+    S.edges = p.edges;
+    S.nodes = p.pts.map(function (q) { return { x: q.x, y: q.y }; });
+    // the layout the generator built: proof the level is solvable (used by the self-test)
+    S.solution = p.pts.map(function (q) { return { x: q.x, y: q.y }; });
+    var guard = 0;
+    do { scatter(S.nodes); guard++; }
+    while (computeCrossings(S.nodes, S.edges).count === 0 && guard < 12);
+    S.t0 = performance.now();
+    elHint.disabled = false;
+    refresh(true);
+  }
+
+  function win() {
+    S.solved = true;
+    S.running = false;
+    S.pulse = 1;
+    var secs = Math.max(1, Math.round((performance.now() - S.t0) / 1000));
+    burst();
+    chord();
+    PX.logLevel(S.level, secs);
+    PX.sendScore(S.level);
+    S.best = Math.max(S.best, S.level + 1);
+    PX.save({ level: S.level + 1, best: S.best });
+    toast('Untangled', 'Level ' + S.level + ' · ' + secs + 's');
+
+    setTimeout(function () {
+      hideToast();
+      // Interstitial only here, at a real break between levels, never during play.
+      var next = S.level + 1;
+      var show = (S.level % 3 === 0);
+      (show ? PX.interstitial() : Promise.resolve()).then(function () {
+        loadLevel(next);
+        S.running = true;
+      });
+    }, 1500);
+  }
+
+  /* ---------------- hint (opt-in rewarded ad) ---------------- */
+  function worstNode() {
+    var score = new Array(S.nodes.length).fill(0);
+    for (var i = 0; i < S.edges.length; i++) {
+      if (!S.crossEdges[i]) continue;
+      score[S.edges[i][0]]++; score[S.edges[i][1]]++;
+    }
+    var best = 0;
+    for (var k = 1; k < score.length; k++) if (score[k] > score[best]) best = k;
+    return score[best] > 0 ? best : -1;
+  }
+
+  function bestSpotFor(ni) {
+    var keepX = S.nodes[ni].x, keepY = S.nodes[ni].y;
+    var bestX = keepX, bestY = keepY;
+    var bestC = computeCrossings(S.nodes, S.edges).count;
+    for (var t = 0; t < 220; t++) {
+      S.nodes[ni].x = 0.08 + Math.random() * 0.84;
+      S.nodes[ni].y = 0.08 + Math.random() * 0.84;
+      var c = computeCrossings(S.nodes, S.edges).count;
+      if (c < bestC) { bestC = c; bestX = S.nodes[ni].x; bestY = S.nodes[ni].y; }
+    }
+    S.nodes[ni].x = keepX; S.nodes[ni].y = keepY;
+    return { x: bestX, y: bestY };
+  }
+
+  elHint.addEventListener('click', function () {
+    if (!S.running || S.solved) return;
+    var ni = worstNode();
+    if (ni < 0) return;
+    elHint.disabled = true;
+    PX.rewarded('untangle_one').then(function (earned) {
+      if (!earned) { elHint.disabled = false; return; }   // user skipped: nothing changes
+      var spot = bestSpotFor(ni);
+      S.nodes[ni].tx = spot.x; S.nodes[ni].ty = spot.y;   // animated in the loop
+      setTimeout(function () { elHint.disabled = false; }, 900);
+    });
+  });
+
+  /* ---------------- input ---------------- */
+  function at(x, y) {
+    var best = -1, bd = HIT * HIT;
+    for (var i = 0; i < S.nodes.length; i++) {
+      var dx = x - sx(S.nodes[i]), dy = y - sy(S.nodes[i]);
+      var d = dx * dx + dy * dy;
+      if (d < bd) { bd = d; best = i; }
+    }
+    return best;
+  }
+  function pos(e) {
+    var r = cv.getBoundingClientRect();
+    return { x: e.clientX - r.left, y: e.clientY - r.top };
+  }
+  cv.addEventListener('pointerdown', function (e) {
+    if (!S.running || S.solved) return;
+    var p = pos(e);
+    var i = at(p.x, p.y);
+    if (i >= 0) {
+      S.drag = i; S.pointer = p;
+      delete S.nodes[i].tx; delete S.nodes[i].ty;
+      cv.setPointerCapture(e.pointerId);
+      blip(300, 0.04, 0.07);
+    }
+  });
+  cv.addEventListener('pointermove', function (e) {
+    if (S.drag < 0) return;
+    var p = pos(e);
+    S.pointer = p;
+    var n = S.nodes[S.drag];
+    n.x = Math.min(0.99, Math.max(0.01, (p.x - ox) / field));
+    n.y = Math.min(0.99, Math.max(0.01, (p.y - oy) / field));
+    refresh(false);
+  });
+  function release() {
+    if (S.drag < 0) return;
+    S.drag = -1; S.pointer = null;
+    refresh(true);
+  }
+  cv.addEventListener('pointerup', release);
+  cv.addEventListener('pointercancel', release);
+  // Esc must stay free for the YouTube shell, so nothing here calls preventDefault.
+
+  /* ---------------- sound (generated, follows YouTube's mute) ---------------- */
+  var AC = null, audioOn = true;
+  function ac() {
+    if (!AC) { try { AC = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { AC = null; } }
+    if (AC && AC.state === 'suspended') AC.resume();
+    return AC;
+  }
+  function blip(freq, gain, dur) {
+    if (!audioOn) return;
+    var a = ac(); if (!a) return;
+    var o = a.createOscillator(), g = a.createGain();
+    o.type = 'sine'; o.frequency.value = freq;
+    g.gain.setValueAtTime(0, a.currentTime);
+    g.gain.linearRampToValueAtTime(gain, a.currentTime + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, a.currentTime + dur);
+    o.connect(g); g.connect(a.destination);
+    o.start(); o.stop(a.currentTime + dur + 0.02);
+  }
+  function chord() {
+    [523.25, 659.25, 783.99, 1046.5].forEach(function (f, i) {
+      setTimeout(function () { blip(f, 0.07, 0.5); }, i * 85);
+    });
+  }
+
+  /* ---------------- particles ---------------- */
+  function burst() {
+    for (var i = 0; i < S.nodes.length; i++) {
+      for (var k = 0; k < 7; k++) {
+        var a = Math.random() * Math.PI * 2, sp = 0.6 + Math.random() * 2.2;
+        S.bits.push({ x: sx(S.nodes[i]), y: sy(S.nodes[i]),
+                      vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 1 });
+      }
+    }
+  }
+
+  /* ---------------- toast ---------------- */
+  function toast(big, sub) {
+    elToast.querySelector('.big').textContent = big;
+    elToast.querySelector('.sub').textContent = sub || '';
+    elToast.classList.add('show');
+  }
+  function hideToast() { elToast.classList.remove('show'); }
+
+  /* ---------------- render ---------------- */
+  var firstFrame = false;
+  function draw(now) {
+    requestAnimationFrame(draw);
+    if (S.paused) return;
+
+    ctx.clearRect(0, 0, W, H);
+
+    // backdrop
+    var g = ctx.createRadialGradient(W / 2, H * 0.42, 0, W / 2, H * 0.42, Math.max(W, H) * 0.78);
+    g.addColorStop(0, '#14213a'); g.addColorStop(1, '#070b12');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+
+    // eased hint moves
+    for (var i = 0; i < S.nodes.length; i++) {
+      var n = S.nodes[i];
+      if (n.tx !== undefined) {
+        n.x += (n.tx - n.x) * 0.16; n.y += (n.ty - n.y) * 0.16;
+        if (Math.abs(n.tx - n.x) < 0.002 && Math.abs(n.ty - n.y) < 0.002) {
+          n.x = n.tx; n.y = n.ty; delete n.tx; delete n.ty;
+          refresh(false);
+        } else { refresh(true); }
+      }
+    }
+
+    // edges
+    ctx.lineCap = 'round';
+    for (var e = 0; e < S.edges.length; e++) {
+      var a = S.nodes[S.edges[e][0]], b = S.nodes[S.edges[e][1]];
+      var bad = !!(S.crossEdges && S.crossEdges[e]);
+      ctx.beginPath();
+      ctx.moveTo(sx(a), sy(a)); ctx.lineTo(sx(b), sy(b));
+      ctx.lineWidth = Math.max(2, field * 0.0075);
+      if (bad) {
+        ctx.strokeStyle = 'rgba(255,138,91,.92)';
+        ctx.shadowColor = 'rgba(255,138,91,.55)'; ctx.shadowBlur = 12;
+      } else {
+        ctx.strokeStyle = 'rgba(90,209,192,.80)';
+        ctx.shadowColor = 'rgba(90,209,192,.35)'; ctx.shadowBlur = S.pulse > 0 ? 26 * S.pulse : 7;
+      }
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+    }
+
+    // nodes
+    for (var k = 0; k < S.nodes.length; k++) {
+      var p = S.nodes[k], px = sx(p), py = sy(p);
+      var held = (k === S.drag);
+      var rr = held ? R * 1.35 : R;
+      ctx.beginPath(); ctx.arc(px, py, rr + 5, 0, 7);
+      ctx.fillStyle = held ? 'rgba(90,209,192,.22)' : 'rgba(255,255,255,.07)';
+      ctx.fill();
+      ctx.beginPath(); ctx.arc(px, py, rr, 0, 7);
+      ctx.fillStyle = '#0b1322'; ctx.fill();
+      ctx.lineWidth = Math.max(2, rr * 0.34);
+      ctx.strokeStyle = held ? '#8ff0e2' : '#dff1f7';
+      ctx.stroke();
+    }
+
+    // particles
+    for (var b2 = S.bits.length - 1; b2 >= 0; b2--) {
+      var q = S.bits[b2];
+      q.x += q.vx; q.y += q.vy; q.vy += 0.04; q.life -= 0.016;
+      if (q.life <= 0) { S.bits.splice(b2, 1); continue; }
+      ctx.globalAlpha = Math.max(0, q.life);
+      ctx.fillStyle = '#8ff0e2';
+      ctx.fillRect(q.x, q.y, 3, 3);
+      ctx.globalAlpha = 1;
+    }
+
+    if (S.pulse > 0) S.pulse = Math.max(0, S.pulse - 0.012);
+
+    if (!firstFrame) { firstFrame = true; PX.firstFrameReady(); }
+  }
+
+  /* ---------------- boot ---------------- */
+  function start() {
+    elIntro.classList.add('hide');
+    setTimeout(function () { elIntro.style.display = 'none'; }, 400);
+    ac();
+    loadLevel(S.level);
+    S.running = true;
+  }
+  elPlay.addEventListener('click', start);
+
+  resize();
+  requestAnimationFrame(draw);
+
+  audioOn = PX.audioEnabled();
+  PX.onAudioChange(function (on) { audioOn = !!on; });
+  PX.onPause(function () { S.paused = true; if (AC) { try { AC.suspend(); } catch (e) {} } });
+  PX.onResume(function () { S.paused = false; if (AC) { try { AC.resume(); } catch (e) {} } });
+  if (!PX.hasRewarded()) elHint.querySelector('.ad').style.display = 'none';
+
+  // Local self-test hook only; never present on the YouTube bundle's host.
+  if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
+    window.__KF = {
+      state: S,
+      applySolution: function () {
+        S.solution.forEach(function (q, i) { S.nodes[i].x = q.x; S.nodes[i].y = q.y; });
+        refresh(false); return S.crossCount;
+      },
+      audit: function (levels) {
+        var bad = [], keepLevel = S.level;
+        for (var L = 1; L <= levels; L++) {
+          loadLevel(L);
+          var start = S.crossCount;
+          S.solution.forEach(function (q, i) { S.nodes[i].x = q.x; S.nodes[i].y = q.y; });
+          var end = computeCrossings(S.nodes, S.edges).count;
+          if (end !== 0 || start === 0) bad.push({ level: L, start: start, solved: end, nodes: S.nodes.length, edges: S.edges.length });
+        }
+        loadLevel(keepLevel);
+        return { checked: levels, failures: bad };
+      }
+    };
+  }
+
+  PX.load().then(function (save) {
+    if (save && save.level) { S.level = Math.max(1, save.level | 0); S.best = save.best || S.level; }
+    elLvl.textContent = S.level;
+    // Interactable now: the intro screen's Play button is live.
+    PX.gameReady();
+  }, function (e) {
+    PX.warn(e);
+    PX.gameReady();
+  });
+})();
+
+</script>
+</body>
+</html>

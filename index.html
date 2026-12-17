@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Playables Games</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{min-height:100vh;background:radial-gradient(ellipse at 50% 0%,#1b2f45,#070b12 70%);
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#fff;
+    display:flex;flex-direction:column;align-items:center;padding:52px 20px 70px}
+  h1{font-size:clamp(28px,7vw,46px);font-weight:900;letter-spacing:-1.2px}
+  .sub{color:#93a8ba;margin:10px 0 36px;font-size:16px;text-align:center;max-width:540px;line-height:1.55}
+  .grid{display:grid;gap:18px;width:100%;max-width:960px;
+    grid-template-columns:repeat(auto-fit,minmax(260px,1fr))}
+  a.card{display:block;text-decoration:none;color:inherit;border-radius:20px;padding:24px;
+    background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.12);
+    transition:transform .15s ease,border-color .15s ease}
+  a.card:hover{transform:translateY(-4px);border-color:rgba(122,245,200,.55)}
+  .tag{font-size:11px;font-weight:800;letter-spacing:1.6px;text-transform:uppercase;color:#7af5c8}
+  h2{font-size:23px;font-weight:800;margin:9px 0 8px}
+  p{color:#9fb6c6;font-size:14px;line-height:1.55}
+  .play{display:inline-block;margin-top:16px;font-weight:800;color:#49d5ff;font-size:14px}
+  footer{margin-top:44px;color:#5f7183;font-size:13px;text-align:center;line-height:1.6}
+</style>
+</head>
+<body>
+  <h1>Playables Games</h1>
+  <p class="sub">Three original HTML5 games built for YouTube Playables. Every graphic, level and sound is generated in code — no stock assets, no third-party art. Touch and mouse, any screen shape.</p>
+  <div class="grid">
+    <a class="card" href="minimart.html">
+      <div class="tag">Idle tycoon</div>
+      <h2>Fruit Stand Tycoon</h2>
+      <p>Haul crates to the stands, let customers pay, sweep up the cash and spend it on upgrades until the shop runs itself.</p>
+      <span class="play">Play →</span>
+    </a>
+    <a class="card" href="shineshop.html">
+      <div class="tag">ASMR restore</div>
+      <h2>Shine Shop</h2>
+      <p>Rinse off the mud, scrub out the stains, polish to a mirror finish. Six items, star ratings, coins.</p>
+      <span class="play">Play →</span>
+    </a>
+    <a class="card" href="knotfree.html">
+      <div class="tag">Puzzle</div>
+      <h2>Knot Free</h2>
+      <p>Drag the dots until no lines cross. Endless generated levels, every one guaranteed solvable.</p>
+      <span class="play">Play →</span>
+    </a>
+  </div>
+  <footer>Built for the YouTube Playables platform.<br>Touch + mouse · responsive 9:32 to 32:9 · cloud saves · no external calls.</footer>
+</body>
+</html>
