@@ -1257,12 +1257,12 @@ function render() {
         var co = b.coins[ci];
         if (co.got === 1) continue;
         var cdz = co.z - camZ;
-        if (cdz < 0.7 || cdz > FARZ) continue;
+        if (cdz < 1.2 || cdz > FARZ) continue;
         dpush(cdz, 'coin', co);
       }
       continue;
     }
-    if (dz < -4 || dz > FARZ) continue;
+    if (dz < 1.6 || dz > FARZ) continue;
     if (b.kind === 'gate' && b.done && b.shatter <= 0) continue;
     dpush(dz, b.kind, b);
   }
@@ -1284,7 +1284,7 @@ function render() {
 
   for (i = 0; i < drawN; i++) {
     var it = drawList[i];
-    if (it.d < 0.7) continue;
+    if (it.d < 1.0) continue;
     switch (it.t) {
       case 'gate':   drawGate(it.o); break;
       case 'hammer': drawHammer(it.o); break;
