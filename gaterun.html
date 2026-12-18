@@ -1,0 +1,1848 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<title>Crowd Gates</title>
+<style>
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{width:100%;height:100%;overflow:hidden;background:#0b1020;
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:#fff;
+    user-select:none;-webkit-user-select:none;touch-action:none}
+  canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+
+  .hud{position:absolute;top:0;left:0;right:0;z-index:5;pointer-events:none;
+    padding:max(12px,env(safe-area-inset-top)) 14px 0;display:flex;align-items:flex-start;gap:10px}
+  .chip{background:rgba(6,12,28,.55);border:2px solid rgba(255,255,255,.16);border-radius:14px;
+    padding:6px 13px;font-size:15px;font-weight:900;letter-spacing:.3px;backdrop-filter:blur(6px);
+    display:flex;align-items:center;gap:7px;white-space:nowrap}
+  .grow{flex:1}
+  #coins{color:#ffd76e}
+  #coins i{width:14px;height:14px;border-radius:50%;background:linear-gradient(180deg,#ffe489,#e0a429);
+    box-shadow:inset 0 -2px 0 rgba(0,0,0,.25);display:inline-block}
+  #lvl{color:#9fe7ff}
+
+  #crowd{position:absolute;left:50%;transform:translateX(-50%);
+    top:max(12px,env(safe-area-inset-top));z-index:6;font-size:34px;font-weight:900;
+    text-shadow:0 4px 18px rgba(0,0,0,.6);letter-spacing:-1px;pointer-events:none}
+  #crowd.hit{animation:bump .25s ease}
+  @keyframes bump{0%{transform:translateX(-50%) scale(1)}40%{transform:translateX(-50%) scale(1.35)}100%{transform:translateX(-50%) scale(1)}}
+
+  .panel{position:absolute;inset:0;z-index:10;display:flex;flex-direction:column;
+    align-items:center;justify-content:center;gap:18px;padding:24px;text-align:center;
+    background:radial-gradient(ellipse at 50% 40%,rgba(22,38,74,.92),rgba(6,10,22,.96))}
+  .panel.hide{opacity:0;pointer-events:none;transition:opacity .3s ease}
+  .panel h1{font-size:clamp(32px,10vmin,66px);font-weight:900;letter-spacing:-2px;line-height:.95}
+  .panel h1 span{color:#5ad1ff}
+  .panel h2{font-size:clamp(26px,8vmin,48px);font-weight:900;letter-spacing:-1px}
+  .panel p{color:#9db4cf;font-size:clamp(14px,3.8vmin,17px);max-width:min(420px,86vw);line-height:1.5}
+  .btn{background:linear-gradient(180deg,#5ad1ff,#2b8fd6);color:#042033;border:0;border-radius:16px;
+    padding:14px 40px;font-size:18px;font-weight:900;cursor:pointer;
+    box-shadow:0 6px 0 #1d6fa8,0 12px 30px rgba(0,0,0,.45);transition:transform .1s ease}
+  .btn:active{transform:translateY(4px);box-shadow:0 2px 0 #1d6fa8}
+  .btn.gold{background:linear-gradient(180deg,#ffd76e,#e0a429);color:#3a2a06;box-shadow:0 6px 0 #a87a18,0 12px 30px rgba(0,0,0,.45)}
+  .btn.gold:active{box-shadow:0 2px 0 #a87a18}
+  .btn .ad{font-size:10px;border:1px solid currentColor;border-radius:4px;padding:1px 5px;margin-left:8px;vertical-align:2px}
+  .row{display:flex;gap:12px;flex-wrap:wrap;justify-content:center}
+
+  #cards{display:flex;gap:12px;flex-wrap:wrap;justify-content:center;max-width:min(560px,94vw)}
+  .card{width:150px;background:rgba(255,255,255,.07);border:2px solid rgba(255,255,255,.14);
+    border-radius:18px;padding:14px 12px;cursor:pointer;transition:transform .12s ease,border-color .12s ease}
+  .card:active{transform:scale(.96)}
+  .card:hover{border-color:rgba(90,209,255,.6)}
+  .card .ic{font-size:30px;line-height:1}
+  .card .nm{font-weight:900;margin-top:6px;font-size:15px}
+  .card .ds{color:#9db4cf;font-size:12px;margin-top:3px;line-height:1.35}
+  .card .pr{margin-top:9px;font-weight:900;color:#ffd76e;font-size:15px}
+  .card.off{opacity:.4;pointer-events:none}
+  #tip{position:absolute;left:50%;transform:translateX(-50%);bottom:max(18px,env(safe-area-inset-bottom));
+    z-index:5;font-size:14px;font-weight:700;color:rgba(255,255,255,.72);pointer-events:none;
+    text-shadow:0 2px 8px rgba(0,0,0,.7);transition:opacity .4s ease}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div class="hud">
+  <div class="chip" id="coins"><i></i><span id="coinN">0</span></div>
+  <div class="grow"></div>
+  <div class="chip" id="lvl">LEVEL <span id="lvlN">1</span></div>
+</div>
+<div id="crowd">1</div>
+<div id="tip">Hold and drag to steer</div>
+
+<div class="panel" id="start">
+  <h1>CROWD<span>GATES</span></h1>
+  <p>Pick the right gate, grow your crowd, survive the hammers. One finger.</p>
+  <button class="btn" id="play">Play</button>
+</div>
+
+<div class="panel hide" id="over">
+  <h2 id="overTitle">Crowd wiped out</h2>
+  <p id="overSub">You reached the 3rd gate.</p>
+  <div class="row">
+    <button class="btn gold" id="revive">Continue<span class="ad">AD</span></button>
+    <button class="btn" id="retry">Try again</button>
+  </div>
+</div>
+
+<div class="panel hide" id="win">
+  <h2 id="winTitle">Level clear!</h2>
+  <p id="winSub">+120 coins</p>
+  <div id="cards"></div>
+  <button class="btn" id="next">Next level</button>
+</div>
+
+<script src="https://www.youtube.com/game_api/v1" onerror="window.__noSdk=1"></script>
+<script>
+/* Playables SDK wrapper.
+   Every YouTube call is optional: when `ytgame` is missing (itch.io, GitHub Pages,
+   local testing) the game still runs and falls back to localStorage. */
+(function (global) {
+  'use strict';
+
+  var sdk = (typeof ytgame !== 'undefined' && ytgame) ? ytgame : null;
+  var LS_KEY = 'gaterun.save.v1';
+
+  // Cloud saves: loadData MUST resolve before the first saveData call.
+  var loaded = false;
+  var pendingSave = null;
+  var saveTimer = null;
+
+  var PX = {
+    inPlayables: !!(sdk && sdk.IN_PLAYABLES_ENV),
+
+    /* ---- lifecycle ---- */
+    firstFrameReady: function () {
+      try { sdk && sdk.game && sdk.game.firstFrameReady(); } catch (e) { PX.warn(e); }
+    },
+    // Call ONLY when the player can actually interact. Calling it while a loading
+    // or splash screen is up fails certification.
+    gameReady: function () {
+      try { sdk && sdk.game && sdk.game.gameReady(); } catch (e) { PX.warn(e); }
+    },
+    onPause: function (fn) {
+      try { sdk && sdk.system && sdk.system.onPause(fn); } catch (e) { PX.warn(e); }
+    },
+    onResume: function (fn) {
+      try { sdk && sdk.system && sdk.system.onResume(fn); } catch (e) { PX.warn(e); }
+    },
+
+    /* ---- audio: YouTube owns the mute switch, the game never draws its own ---- */
+    audioEnabled: function () {
+      try {
+        if (sdk && sdk.system && typeof sdk.system.isAudioEnabled === 'function') {
+          return sdk.system.isAudioEnabled();
+        }
+      } catch (e) { PX.warn(e); }
+      return true;
+    },
+    onAudioChange: function (fn) {
+      try { sdk && sdk.system && sdk.system.onAudioEnabledChange(fn); } catch (e) { PX.warn(e); }
+    },
+
+    language: function () {
+      try { return (sdk && sdk.system && sdk.system.getLanguage()) || 'en'; }
+      catch (e) { return 'en'; }
+    },
+
+    /* ---- save / load ---- */
+    load: function () {
+      if (sdk && sdk.game && typeof sdk.game.loadData === 'function') {
+        return sdk.game.loadData().then(function (raw) {
+          loaded = true;
+          return parse(raw);
+        }, function (err) {
+          PX.warn(err); loaded = true; return parse(localGet());
+        });
+      }
+      loaded = true;
+      return Promise.resolve(parse(localGet()));
+    },
+
+    // Debounced: cloud saves are rate-limited and capped at 3 MiB.
+    save: function (obj) {
+      pendingSave = obj;
+      localSet(JSON.stringify(obj));
+      if (saveTimer) return;
+      saveTimer = setTimeout(function () {
+        saveTimer = null;
+        if (!loaded || pendingSave === null) return;
+        var data = JSON.stringify(pendingSave);
+        pendingSave = null;
+        try {
+          if (sdk && sdk.game && typeof sdk.game.saveData === 'function') {
+            sdk.game.saveData(data).catch(PX.warn);
+          }
+        } catch (e) { PX.warn(e); }
+      }, 1200);
+    },
+
+    /* ---- analytics ---- */
+    logLevel: function (level, seconds) {
+      try {
+        sdk && sdk.events && sdk.events.logCoreEvent &&
+          sdk.events.logCoreEvent('LEVEL_COMPLETED', { level: level, seconds: seconds });
+      } catch (e) { PX.warn(e); }
+    },
+    sendScore: function (value) {
+      try {
+        sdk && sdk.engagement && sdk.engagement.sendScore &&
+          sdk.engagement.sendScore({ value: Math.max(0, Math.floor(value)) });
+      } catch (e) { PX.warn(e); }
+    },
+
+    /* ---- ads ----
+       Interstitial: only at a natural break (level complete), never mid-play,
+       and never used to hand out a reward.
+       Rewarded: strictly opt-in, and play continues normally if it is unavailable. */
+    interstitial: function () {
+      return adCall('requestInterstitialAd', null, 8000, undefined);
+    },
+    rewarded: function (rewardId) {
+      return adCall('requestRewardedAd', rewardId, 15000, false);
+    },
+    hasRewarded: function () {
+      return !!(sdk && sdk.ads && typeof sdk.ads.requestRewardedAd === 'function');
+    },
+
+    /* ---- health ---- */
+    err: function (e) { try { sdk && sdk.health && sdk.health.logError(); } catch (_) {} console.error(e); },
+    warn: function (e) { try { sdk && sdk.health && sdk.health.logWarning(); } catch (_) {} console.warn(e); }
+  };
+
+  /* Outside the Playables frame the SDK is a no-op stub whose ad promises never
+     settle, which would leave the player's button disabled forever. So: call the
+     SDK only when we are really inside Playables, and always settle — on a reply,
+     on an error, or on a timeout. The caller never hangs. */
+  function adCall(method, arg, ms, onFail) {
+    var p = null;
+    try {
+      if (sdk && sdk.IN_PLAYABLES_ENV && sdk.ads && typeof sdk.ads[method] === 'function') {
+        p = sdk.ads[method](arg);
+      }
+    } catch (e) { PX.warn(e); p = null; }
+    // No real ad provider here (itch.io, GitHub Pages, local): grant it for free.
+    if (!p || typeof p.then !== 'function') {
+      return Promise.resolve(method === 'requestRewardedAd' ? true : undefined);
+    }
+    return new Promise(function (resolve) {
+      var done = false;
+      var timer = setTimeout(function () {
+        if (done) return;
+        done = true; PX.warn(new Error(method + ' timed out'));
+        resolve(onFail);
+      }, ms);
+      p.then(function (v) {
+        if (done) return;
+        done = true; clearTimeout(timer);
+        resolve(method === 'requestRewardedAd' ? !!v : undefined);
+      }, function (e) {
+        if (done) return;
+        done = true; clearTimeout(timer); PX.warn(e);
+        resolve(onFail);
+      });
+    });
+  }
+
+  function parse(raw) {
+    if (!raw) return null;
+    try { return JSON.parse(raw); } catch (e) { return null; }
+  }
+  function localGet() {
+    try { return localStorage.getItem(LS_KEY); } catch (e) { return null; }
+  }
+  function localSet(v) {
+    try { localStorage.setItem(LS_KEY, v); } catch (e) {}
+  }
+
+  global.PX = PX;
+})(window);
+
+</script>
+<script>
+/* CROWD GATES — pseudo-3D gate runner.
+   Everything on screen is drawn from geometry: no images, no fonts, no audio files.
+   See BLUEPRINT.md for the design this implements. */
+(function () {
+'use strict';
+
+/* ───────────────────────── constants ───────────────────────── */
+var ROAD      = 4.2;    // road half-width, world units
+var MAXX      = 3.5;    // how far the leader may steer
+var S         = 26;     // distance between beats
+var CROWD_CAP = 90;     // runners we actually draw
+var FARZ      = 86;     // draw distance
+var FOG       = 26;     // fade length at the far edge
+var DT        = 1 / 60;
+
+/* ───────────────────────── canvas ───────────────────────── */
+var cv  = document.getElementById('c');
+var ctx = cv.getContext('2d', { alpha: false });
+var W = 1, H = 1, DPR = 1, F = 1, CAMY = 3.2, HORIZON = 0, NARROW = false;
+
+var MAXPIX = 2300000;   // backing-store budget; beyond this we trade DPR for speed
+function resize() {
+  W = cv.clientWidth || window.innerWidth;
+  H = cv.clientHeight || window.innerHeight;
+  DPR = Math.min(2, window.devicePixelRatio || 1);
+  // A desktop at 2x would be a 3.7 MP canvas filled 60 times a second. Step the
+  // device ratio down instead: on a screen that big the difference is invisible.
+  if (W * H * DPR * DPR > MAXPIX) {
+    DPR = Math.max(1, Math.sqrt(MAXPIX / (W * H)));
+  }
+  cv.width  = Math.round(W * DPR);
+  cv.height = Math.round(H * DPR);
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  // Focal length is driven by width so the road keeps the same relative
+  // presence from 9:32 to 32:9; the height cap stops landscape over-zooming.
+  F = Math.min(W * 0.76, H * 1.05);
+  // Camera height compensates, so the leader always lands ~74% down the screen.
+  CAMY = Math.max(2.4, Math.min(9.5, 3 * H / F));
+  HORIZON = H * 0.34;
+  NARROW = (W / H) < 0.85;
+  buildSky();
+}
+window.addEventListener('resize', resize);
+window.addEventListener('orientationchange', function () { setTimeout(resize, 120); });
+
+/* ───────────────────────── projection ───────────────────────── */
+var camX = 0, camZ = 0;
+var _p = { x: 0, y: 0, s: 1, dz: 1 };
+
+function proj(x, y, z) {
+  var dz = z - camZ;
+  if (dz < 0.55) dz = 0.55;
+  var s = F / dz;
+  _p.x = W * 0.5 + (x - camX) * s;
+  _p.y = HORIZON + (CAMY - y) * s;
+  _p.s = s;
+  _p.dz = dz;
+  return _p;
+}
+// Non-shared version, for when two points are needed at once.
+function projTo(o, x, y, z) {
+  var dz = z - camZ;
+  if (dz < 0.55) dz = 0.55;
+  var s = F / dz;
+  o.x = W * 0.5 + (x - camX) * s;
+  o.y = HORIZON + (CAMY - y) * s;
+  o.s = s; o.dz = dz;
+  return o;
+}
+var pa = {}, pb = {}, pc = {}, pd = {};
+
+function fogA(dz) {
+  var a = (FARZ - dz) / FOG;
+  return a > 1 ? 1 : (a < 0 ? 0 : a);
+}
+
+function quad(x1, x2, z1, z2, y) {
+  projTo(pa, x1, y, z1); projTo(pb, x2, y, z1);
+  projTo(pc, x2, y, z2); projTo(pd, x1, y, z2);
+  ctx.beginPath();
+  ctx.moveTo(pa.x, pa.y); ctx.lineTo(pb.x, pb.y);
+  ctx.lineTo(pc.x, pc.y); ctx.lineTo(pd.x, pd.y);
+  ctx.closePath();
+}
+// Vertical face standing on the road, facing the camera.
+function face(x1, x2, y0, y1, z) {
+  projTo(pa, x1, y0, z); projTo(pb, x2, y0, z);
+  projTo(pc, x2, y1, z); projTo(pd, x1, y1, z);
+  ctx.beginPath();
+  ctx.moveTo(pa.x, pa.y); ctx.lineTo(pb.x, pb.y);
+  ctx.lineTo(pc.x, pc.y); ctx.lineTo(pd.x, pd.y);
+  ctx.closePath();
+}
+
+/* ───────────────────────── palette / skins ───────────────────────── */
+var SKINS = [
+  { n: 'Blue',   need: 0,    a: '#6fd8ff', b: '#2b8fd6', h: '#ffd9b8' },
+  { n: 'Mint',   need: 150,  a: '#86f3c6', b: '#2fae87', h: '#ffe2c4' },
+  { n: 'Coral',  need: 400,  a: '#ffa184', b: '#d9542f', h: '#ffe0c6' },
+  { n: 'Violet', need: 900,  a: '#cfa6ff', b: '#7b4bd6', h: '#ffdcc2' },
+  { n: 'Gold',   need: 2000, a: '#ffdf8c', b: '#d19a1c', h: '#ffe6cc' }
+];
+
+var CARDS = [
+  { k: 'start',  ic: '\uD83D\uDC65', nm: 'Bigger start', ds: 'Start every level with +2 crowd',     base: 40,  mul: 1.8, cap: 10 },
+  { k: 'magnet', ic: '\uD83E\uDDF2', nm: 'Coin magnet',  ds: 'Coin pickups give +2 instead of +1', base: 60,  mul: 2.0, cap: 3  },
+  { k: 'soft',   ic: '\uD83D\uDEE1', nm: 'Softer hits',  ds: 'Obstacles take far fewer runners',   base: 90,  mul: 2.0, cap: 3  },
+  { k: 'lucky',  ic: '\uD83C\uDF40', nm: 'Lucky gates',  ds: 'The good gate is often the wide one',base: 120, mul: 2.0, cap: 2  },
+  { k: 'refill', ic: '\u2764\uFE0F', nm: 'Free refill',  ds: 'One free revive each level, no ad',  base: 200, mul: 1.0, cap: 1  }
+];
+
+/* ───────────────────────── state ───────────────────────── */
+var G = {
+  state: 'load',          // load | menu | run | dead | won
+  level: 1,
+  count: 1,
+  peak: 1,
+  coins: 0,
+  earned: 0,              // lifetime coins, drives skin unlocks
+  skin: 0,
+  upg: { start: 0, magnet: 0, soft: 0, lucky: 0, refill: 0 },
+  revivedThisLevel: false,
+  refillUsed: false,
+  levelCoins: 0,
+  doubled: false,
+  clears: 0
+};
+
+var player = { x: 0, z: 0, tx: 0 };
+var speed = 15, baseSpeed = 15, boostT = 0;
+var beats = [], runners = [], dying = [], parts = [], floats = [], flyers = [];
+var shake = 0, slowmo = 0, flashT = 0, flashCol = '#fff';
+var runT = 0, stepT = 0, tipT = 5, paused = false, lastHitT = -9;
+
+/* slot layout: concentric rings trailing behind the leader */
+var SLOTS = (function () {
+  var out = [{ dx: 0, dz: 0 }];
+  var r = 1;
+  while (out.length < CROWD_CAP) {
+    var n = 6 * r;
+    for (var i = 0; i < n && out.length < CROWD_CAP; i++) {
+      var a = (i / n) * Math.PI * 2 + r * 0.7;
+      out.push({ dx: Math.cos(a) * r * 0.60, dz: -r * 0.46 + Math.sin(a) * 0.32 * r });
+    }
+    r++;
+  }
+  return out;
+})();
+
+/* ───────────────────────── audio (all synthesized) ───────────────────────── */
+var AC = null, master = null, audioOn = true;
+
+function audioInit() {
+  if (AC) return;
+  try {
+    var C = window.AudioContext || window.webkitAudioContext;
+    if (!C) return;
+    AC = new C();
+    master = AC.createGain();
+    master.gain.value = audioOn ? 0.5 : 0;
+    master.connect(AC.destination);
+  } catch (e) { AC = null; }
+}
+function audioResume() { try { if (AC && AC.state === 'suspended') AC.resume(); } catch (e) {} }
+function setAudio(on) {
+  audioOn = !!on;
+  if (master) { try { master.gain.value = audioOn ? 0.5 : 0; } catch (e) {} }
+}
+
+function tone(f0, f1, dur, type, vol, delay) {
+  if (!AC || !audioOn) return;
+  try {
+    var t = AC.currentTime + (delay || 0);
+    var o = AC.createOscillator(), g = AC.createGain();
+    o.type = type || 'sine';
+    o.frequency.setValueAtTime(f0, t);
+    if (f1 && f1 !== f0) o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(master);
+    o.start(t); o.stop(t + dur + 0.03);
+  } catch (e) {}
+}
+
+var noiseBuf = null;
+function getNoise() {
+  if (noiseBuf || !AC) return noiseBuf;
+  var n = AC.sampleRate * 0.5;
+  noiseBuf = AC.createBuffer(1, n, AC.sampleRate);
+  var d = noiseBuf.getChannelData(0);
+  for (var i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+  return noiseBuf;
+}
+function noise(dur, vol, cut, q) {
+  if (!AC || !audioOn) return;
+  try {
+    var b = getNoise(); if (!b) return;
+    var t = AC.currentTime;
+    var s = AC.createBufferSource(); s.buffer = b;
+    var f = AC.createBiquadFilter(); f.type = 'lowpass';
+    f.frequency.setValueAtTime(cut || 900, t);
+    if (q) f.Q.value = q;
+    var g = AC.createGain();
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    s.connect(f); f.connect(g); g.connect(master);
+    s.start(t); s.stop(t + dur + 0.02);
+  } catch (e) {}
+}
+
+var SFX = {
+  good:  function () { tone(520, 780, 0.16, 'triangle', 0.22); tone(660, 990, 0.18, 'sine', 0.14, 0.04); },
+  bad:   function () { tone(300, 240, 0.22, 'sawtooth', 0.16); tone(318, 250, 0.22, 'sawtooth', 0.12, 0.01); },
+  mul:   function () { tone(440, 880, 0.14, 'square', 0.14); tone(660, 1320, 0.2, 'triangle', 0.16, 0.07); },
+  coin:  function () { tone(980, 1500, 0.1, 'square', 0.1); },
+  hit:   function () { noise(0.3, 0.5, 420); tone(130, 70, 0.26, 'sawtooth', 0.22); },
+  swoosh:function () { noise(0.22, 0.2, 2600, 4); },
+  step:  function (v) { noise(0.045, v, 620); },
+  mile:  function () { tone(1200, 1800, 0.1, 'sine', 0.1); tone(1600, 2400, 0.12, 'sine', 0.07, 0.05); },
+  boost: function () { tone(300, 1200, 0.3, 'sawtooth', 0.14); },
+  die:   function () { noise(0.5, 0.5, 260); tone(180, 50, 0.6, 'sine', 0.26); },
+  win:   function () {
+    var n = [523, 659, 784, 1047];
+    for (var i = 0; i < 4; i++) tone(n[i], n[i], 0.26, 'triangle', 0.17, i * 0.1);
+  }
+};
+
+/* ───────────────────────── DOM ───────────────────────── */
+var el = {
+  coinN: document.getElementById('coinN'),
+  lvlN:  document.getElementById('lvlN'),
+  crowd: document.getElementById('crowd'),
+  tip:   document.getElementById('tip'),
+  start: document.getElementById('start'),
+  over:  document.getElementById('over'),
+  win:   document.getElementById('win'),
+  overTitle: document.getElementById('overTitle'),
+  overSub:   document.getElementById('overSub'),
+  winTitle:  document.getElementById('winTitle'),
+  winSub:    document.getElementById('winSub'),
+  cards: document.getElementById('cards'),
+  play:  document.getElementById('play'),
+  revive:document.getElementById('revive'),
+  retry: document.getElementById('retry'),
+  next:  document.getElementById('next')
+};
+
+// "Double coins" lives on the clear panel; it is injected so index.html stays plain.
+var dblBtn = document.createElement('button');
+dblBtn.className = 'btn gold';
+dblBtn.innerHTML = 'Double coins<span class="ad">AD</span>';
+dblBtn.style.marginBottom = '2px';
+el.win.insertBefore(dblBtn, el.next);
+
+function show(p) { p.classList.remove('hide'); }
+function hide(p) { p.classList.add('hide'); }
+
+var shownCount = -1, bumpTimer = null;
+function hudCrowd(gain) {
+  var c = Math.max(0, Math.round(G.count));
+  if (c === shownCount) return;
+  shownCount = c;
+  el.crowd.textContent = c;
+  el.crowd.style.color = gain > 0 ? '#7df0a0' : (gain < 0 ? '#ff8c84' : '#fff');
+  el.crowd.classList.remove('hit');
+  void el.crowd.offsetWidth;
+  el.crowd.classList.add('hit');
+  if (bumpTimer) clearTimeout(bumpTimer);
+  bumpTimer = setTimeout(function () { el.crowd.style.color = '#fff'; }, 420);
+}
+var shownCoins = -1;
+function hudCoins() {
+  var c = Math.round(G.coins);
+  if (c === shownCoins) return;
+  shownCoins = c;
+  el.coinN.textContent = c;
+}
+
+/* ───────────────────────── save ───────────────────────── */
+function saveNow() {
+  PX.save({
+    v: 1, coins: Math.round(G.coins), earned: Math.round(G.earned),
+    level: G.level, upg: G.upg, skin: G.skin
+  });
+}
+function applySave(d) {
+  if (!d || typeof d !== 'object') return;
+  if (typeof d.coins === 'number')  G.coins = d.coins;
+  if (typeof d.earned === 'number') G.earned = d.earned;
+  if (typeof d.level === 'number' && d.level >= 1) G.level = Math.min(99, Math.floor(d.level));
+  if (d.upg) for (var k in G.upg) if (typeof d.upg[k] === 'number') G.upg[k] = d.upg[k];
+  pickSkin();
+}
+function pickSkin() {
+  var s = 0;
+  for (var i = 0; i < SKINS.length; i++) if (G.earned >= SKINS[i].need) s = i;
+  G.skin = s;
+}
+
+/* ───────────────────────── level generation ───────────────────────── */
+function weights(lv) {
+  if (lv <= 1) return { gateAS: 5, gateMD: 1, coin: 3, hammer: 1, saw: 0, wall: 0, boost: 0 };
+  if (lv <= 3) return { gateAS: 4, gateMD: 2, coin: 2, hammer: 3, saw: 1, wall: 0, boost: 1 };
+  if (lv <= 6) return { gateAS: 3, gateMD: 3, coin: 2, hammer: 4, saw: 3, wall: 2, boost: 1 };
+  return        { gateAS: 2, gateMD: 3, coin: 2, hammer: 4, saw: 4, wall: 3, boost: 2 };
+}
+function pickW(w, ban) {
+  var keys = [], tot = 0, k;
+  for (k in w) {
+    if (ban && ban.indexOf(k) >= 0) continue;
+    if (w[k] <= 0) continue;
+    keys.push(k); tot += w[k];
+  }
+  var r = Math.random() * tot;
+  for (var i = 0; i < keys.length; i++) {
+    r -= w[keys[i]];
+    if (r <= 0) return keys[i];
+  }
+  return keys[keys.length - 1] || 'gateAS';
+}
+
+function buildLevel(lv) {
+  var n = Math.min(18, 9 + Math.floor(lv * 0.7));
+  var w = weights(lv);
+  var out = [];
+  var z = 30;
+  // Rule: the opening beat is always a gate the player can win on.
+  out.push(mkBeat('gateAS', z)); z += S;
+  var obstacleRun = 0;
+  for (var i = 1; i < n - 1; i++) {
+    var ban = [];
+    if (obstacleRun >= 2) { ban = ['hammer', 'saw', 'wall']; }
+    var kind = pickW(w, ban);
+    if (kind === 'hammer' || kind === 'saw' || kind === 'wall') obstacleRun++;
+    else obstacleRun = 0;
+    out.push(mkBeat(kind, z));
+    z += S;
+  }
+  out.push(mkBeat('finish', z));
+  return out;
+}
+
+function mkBeat(kind, z) {
+  var b = { kind: kind, z: z, done: false, ph: Math.random() * 6.28, t: 0 };
+  if (kind === 'gateAS' || kind === 'gateMD') {
+    b.kind = 'gate'; b.sub = (kind === 'gateMD') ? 'md' : 'as';
+    b.armed = false; b.split = 0; b.shatter = 0;
+  } else if (kind === 'coin') {
+    b.coins = [];
+    for (var i = 0; i < 7; i++) {
+      b.coins.push({
+        z: z + i * 2.1,
+        x: Math.sin(b.ph + i * 0.36) * 1.9,
+        y: 0.95 + Math.sin(i * 0.9) * 0.3,
+        got: 0, spin: Math.random() * 6.28
+      });
+    }
+  } else if (kind === 'hammer') {
+    b.amp = ROAD * 0.62; b.rate = 1.25 + Math.random() * 0.5;
+  } else if (kind === 'saw') {
+    b.side = Math.random() < 0.5 ? -1 : 1;
+  } else if (kind === 'wall') {
+    b.rate = 0.55 + Math.random() * 0.3;
+  }
+  return b;
+}
+
+function hammerX(b, t) { return Math.sin(t * b.rate + b.ph) * b.amp; }
+function wallHoleX(b, t) { return Math.sin(t * b.rate + b.ph) * (ROAD - 1.3); }
+
+function armGate(b) {
+  var c = Math.max(1, G.count), good, bad;
+  if (b.sub === 'md') {
+    good = { op: 'mul', v: 2, txt: '\u00D72', col: '#ffd76e' };
+    bad = (Math.random() < 0.5)
+      ? { op: 'div', v: 2, txt: '\u00F72', col: '#c79bff' }
+      : (function () { var v = Math.max(6, Math.round(c * 0.5)); return { op: 'sub', v: v, txt: '-' + v, col: '#ff6b6b' }; })();
+  } else {
+    var av = Math.max(3, Math.round(c * 0.35));
+    var sv = Math.max(2, Math.round(c * 0.30));
+    good = { op: 'add', v: av, txt: '+' + av, col: '#6ef09b' };
+    bad  = { op: 'sub', v: sv, txt: '-' + sv, col: '#ff6b6b' };
+  }
+  var goodLeft = Math.random() < 0.5;
+  b.L = goodLeft ? good : bad;
+  b.R = goodLeft ? bad : good;
+  b.goodLeft = goodLeft;
+  // "Lucky gates" widens the good side; without it, the split sits dead centre.
+  b.split = 0;
+  if (G.upg.lucky > 0 && Math.random() < 0.2 * G.upg.lucky) {
+    b.split = goodLeft ? 1.15 : -1.15;
+  }
+  b.armed = true;
+}
+
+/* ───────────────────────── crowd bookkeeping ───────────────────────── */
+function syncRunners() {
+  var want = Math.min(CROWD_CAP, Math.max(0, Math.round(G.count)));
+  while (runners.length < want) {
+    runners.push({
+      x: player.x + (Math.random() - 0.5) * 0.6,
+      z: player.z - Math.random() * 0.6,
+      ph: Math.random() * 6.28,
+      pop: 0,
+      tint: (runners.length % 7 === 0) ? 1 : 0
+    });
+  }
+  while (runners.length > want) {
+    var r = runners.pop();
+    r.vx = (Math.random() - 0.5) * 9;
+    r.vy = 3 + Math.random() * 4;
+    r.vz = (Math.random() - 0.5) * 6;
+    r.y = 0.2;
+    r.life = 0.9;
+    r.rot = (Math.random() - 0.5) * 12;
+    if (dying.length < 70) dying.push(r);
+  }
+}
+
+function changeCount(delta, mode) {
+  var before = G.count;
+  if (mode === 'mul') G.count = Math.round(G.count * delta);
+  else if (mode === 'div') G.count = Math.ceil(G.count / delta);
+  else G.count = Math.round(G.count + delta);
+  if (G.count < 0) G.count = 0;
+  if (G.count > 9999) G.count = 9999;
+  var d = G.count - before;
+  if (G.count > G.peak) G.peak = G.count;
+  syncRunners();
+  hudCrowd(d);
+  // milestone flash every 10
+  if (d > 0 && Math.floor(G.count / 10) > Math.floor(before / 10)) {
+    SFX.mile(); flash('#ffffff', 0.18);
+  }
+  return d;
+}
+
+/* ───────────────────────── effects ───────────────────────── */
+function flash(col, t) { flashCol = col; flashT = t; }
+
+function burst(x, y, z, n, col, pow) {
+  for (var i = 0; i < n; i++) {
+    if (parts.length > 260) break;
+    var a = Math.random() * 6.28, e = Math.random();
+    parts.push({
+      x: x, y: y, z: z,
+      vx: Math.cos(a) * pow * (0.4 + e),
+      vy: 1 + Math.random() * pow,
+      vz: Math.sin(a) * pow * (0.4 + e) * 0.6,
+      life: 0.5 + Math.random() * 0.5, max: 1,
+      col: col, sz: 0.06 + Math.random() * 0.1, grav: 9, kind: 'p'
+    });
+  }
+}
+function shards(x, y, z, col) {
+  for (var i = 0; i < 14; i++) {
+    if (parts.length > 260) break;
+    parts.push({
+      x: x + (Math.random() - 0.5) * 2.4, y: y + Math.random() * 2.2, z: z,
+      vx: (Math.random() - 0.5) * 7, vy: 1.5 + Math.random() * 4, vz: -2 - Math.random() * 3,
+      life: 0.55, max: 0.55, col: col, sz: 0.12 + Math.random() * 0.14,
+      grav: 11, kind: 's', rot: Math.random() * 6.28, vr: (Math.random() - 0.5) * 14
+    });
+  }
+}
+function confetti() {
+  for (var i = 0; i < 70; i++) {
+    var cols = ['#ffd76e', '#6ef09b', '#6fd8ff', '#ff8ab0', '#c79bff'];
+    parts.push({
+      x: (Math.random() - 0.5) * ROAD * 2.4, y: 4 + Math.random() * 4,
+      z: player.z + 4 + Math.random() * 14,
+      vx: (Math.random() - 0.5) * 4, vy: Math.random() * 2, vz: (Math.random() - 0.5) * 3,
+      life: 2.2, max: 2.2, col: cols[i % 5], sz: 0.13,
+      grav: 3.2, kind: 's', rot: Math.random() * 6.28, vr: (Math.random() - 0.5) * 10
+    });
+  }
+}
+function floatTxt(x, y, z, txt, col) {
+  if (floats.length > 22) floats.shift();
+  floats.push({ x: x, y: y, z: z, txt: txt, col: col, life: 1.0 });
+}
+function flyCoin(sx, sy) {
+  if (flyers.length > 30) return;
+  flyers.push({ x: sx, y: sy, t: 0, cx: sx + (Math.random() - 0.5) * 90, cy: sy - 80 - Math.random() * 60 });
+}
+
+/* ───────────────────────── input ───────────────────────── */
+var drag = null, keyL = false, keyR = false;
+
+function clientX(e) {
+  if (e.touches && e.touches.length) return e.touches[0].clientX;
+  if (e.changedTouches && e.changedTouches.length) return e.changedTouches[0].clientX;
+  return e.clientX;
+}
+function down(e) {
+  if (G.state !== 'run') return;
+  audioInit(); audioResume();
+  drag = { sx: clientX(e), sp: player.tx };
+  if (e.cancelable) e.preventDefault();
+}
+function move(e) {
+  if (!drag || G.state !== 'run') return;
+  var dx = (clientX(e) - drag.sx) / Math.min(W, H * 0.9) * 9.5;
+  player.tx = Math.max(-MAXX, Math.min(MAXX, drag.sp + dx));
+  if (e.cancelable) e.preventDefault();
+}
+function up() { drag = null; }
+
+cv.addEventListener('pointerdown', down, { passive: false });
+window.addEventListener('pointermove', move, { passive: false });
+window.addEventListener('pointerup', up);
+window.addEventListener('pointercancel', up);
+// Older mobile browsers without pointer events.
+if (!window.PointerEvent) {
+  cv.addEventListener('touchstart', down, { passive: false });
+  window.addEventListener('touchmove', move, { passive: false });
+  window.addEventListener('touchend', up);
+  cv.addEventListener('mousedown', down);
+  window.addEventListener('mousemove', move);
+  window.addEventListener('mouseup', up);
+}
+window.addEventListener('keydown', function (e) {
+  var k = e.key;
+  if (k === 'ArrowLeft' || k === 'a' || k === 'A') keyL = true;
+  if (k === 'ArrowRight' || k === 'd' || k === 'D') keyR = true;
+});
+window.addEventListener('keyup', function (e) {
+  var k = e.key;
+  if (k === 'ArrowLeft' || k === 'a' || k === 'A') keyL = false;
+  if (k === 'ArrowRight' || k === 'd' || k === 'D') keyR = false;
+});
+
+/* ───────────────────────── level flow ───────────────────────── */
+function startLevel(keepCrowd) {
+  beats = buildLevel(G.level);
+  player.x = 0; player.tx = 0; player.z = 0;
+  camX = 0; camZ = -7.5;
+  baseSpeed = Math.min(26, 15 + G.level * 0.9);
+  speed = baseSpeed; boostT = 0;
+  runT = 0; tipT = (G.level === 1 ? 5 : 0);
+  parts.length = 0; floats.length = 0; flyers.length = 0; dying.length = 0;
+  if (rollTimer) { clearInterval(rollTimer); rollTimer = null; }
+  G.levelCoins = 0; G.doubled = false;
+  G.revivedThisLevel = false; G.refillUsed = false;
+  if (!keepCrowd) G.count = 1 + G.upg.start * 2;
+  G.peak = G.count;
+  runners.length = 0; syncRunners();
+  shownCount = -1; hudCrowd(0);
+  el.lvlN.textContent = G.level;
+  el.tip.style.opacity = tipT > 0 ? '1' : '0';
+  hide(el.start); hide(el.over); hide(el.win);
+  G.state = 'run';
+}
+
+function die() {
+  if (G.state !== 'run') return;
+  G.state = 'dead';
+  SFX.die();
+  shake = Math.max(shake, 14);
+  slowmo = 0.5;
+  burst(player.x, 0.6, player.z, 36, '#ff8c84', 7);
+  var passed = 0;
+  for (var i = 0; i < beats.length; i++) if (beats[i].done) passed++;
+  el.overTitle.textContent = 'Crowd wiped out';
+  el.overSub.textContent = 'You cleared ' + passed + ' of ' + beats.length + ' sections on level ' + G.level + '.';
+  var free = (G.upg.refill > 0 && !G.refillUsed);
+  if (G.revivedThisLevel && !free) {
+    el.revive.style.display = 'none';
+  } else {
+    el.revive.style.display = '';
+    el.revive.innerHTML = free ? 'Free refill' : 'Continue<span class="ad">AD</span>';
+  }
+  setTimeout(function () { show(el.over); }, 620);
+}
+
+function doRevive(wasFree) {
+  if (wasFree) G.refillUsed = true; else G.revivedThisLevel = true;
+  hide(el.over);
+  var give = Math.max(4, Math.round(G.peak * 0.4));
+  G.count = give;
+  syncRunners();
+  shownCount = -1; hudCrowd(1);
+  // Back up a little so the player is not dropped straight onto what killed them.
+  player.z = Math.max(0, player.z - 9);
+  for (var i = 0; i < beats.length; i++) if (beats[i].z <= player.z + 2) beats[i].done = true;
+  slowmo = 0; shake = 0;
+  flash('#6fd8ff', 0.3);
+  G.state = 'run';
+}
+
+function finishLevel(mult) {
+  if (G.state !== 'run') return;
+  G.state = 'won';
+  changeCount(mult, 'mul');
+  confetti();
+  SFX.win();
+  flash('#ffffff', 0.25);
+  var gain = Math.round(G.count * 2);
+  G.levelCoins = gain;
+  G.coins += gain; G.earned += gain;
+  pickSkin();
+  G.level++; G.clears++;
+  PX.logLevel(G.level - 1, Math.round(runT));
+  PX.sendScore(G.earned);
+  saveNow();
+  el.winTitle.textContent = 'Level ' + (G.level - 1) + ' clear!';
+  rollCoins(gain);
+  buildCards();
+  dblBtn.style.display = PX.hasRewarded() ? '' : 'none';
+  dblBtn.disabled = false; dblBtn.style.opacity = '1';
+  setTimeout(function () { show(el.win); }, 700);
+}
+
+var rollTimer = null;
+function rollCoins(target) {
+  if (rollTimer) clearInterval(rollTimer);
+  var crowdAtFinish = Math.round(G.count);   // snapshot: the next level resets G.count
+  var v = 0, stepv = Math.max(1, Math.round(target / 28));
+  el.winSub.textContent = '+0 coins';
+  rollTimer = setInterval(function () {
+    v += stepv;
+    if (v >= target) { v = target; clearInterval(rollTimer); rollTimer = null; }
+    el.winSub.textContent = '+' + v + ' coins  \u00B7  crowd ' + crowdAtFinish;
+    hudCoins();
+  }, 28);
+}
+
+function cardCost(c) {
+  var owned = G.upg[c.k];
+  return Math.round(c.base * Math.pow(c.mul, owned));
+}
+function buildCards() {
+  el.cards.innerHTML = '';
+  var pool = CARDS.filter(function (c) { return G.upg[c.k] < c.cap; });
+  // shuffle, take 3
+  for (var i = pool.length - 1; i > 0; i--) {
+    var j = Math.floor(Math.random() * (i + 1)), t = pool[i]; pool[i] = pool[j]; pool[j] = t;
+  }
+  pool.slice(0, 3).forEach(function (c) {
+    var cost = cardCost(c);
+    var d = document.createElement('div');
+    d.className = 'card' + (G.coins < cost ? ' off' : '');
+    d.innerHTML = '<div class="ic">' + c.ic + '</div><div class="nm">' + c.nm +
+                  '</div><div class="ds">' + c.ds + '</div><div class="pr">' + cost + '</div>';
+    d.onclick = function () {
+      if (G.coins < cost) return;
+      G.coins -= cost; G.upg[c.k]++;
+      hudCoins(); saveNow();
+      SFX.good();
+      buildCards();
+    };
+    el.cards.appendChild(d);
+  });
+}
+
+/* ───────────────────────── buttons ───────────────────────── */
+el.play.onclick = function () {
+  audioInit(); audioResume();
+  startLevel(false);
+};
+el.retry.onclick = function () {
+  hide(el.over);
+  startLevel(false);
+};
+el.revive.onclick = function () {
+  var free = (G.upg.refill > 0 && !G.refillUsed);
+  if (free) { doRevive(true); return; }
+  var label = el.revive.innerHTML;
+  el.revive.disabled = true;
+  el.revive.textContent = 'Loading ad\u2026';
+  PX.rewarded('revive').then(function (ok) {
+    el.revive.disabled = false;
+    if (ok) { el.revive.innerHTML = label; doRevive(false); return; }
+    // The ad never arrived. Say so and leave "Try again" as the way forward.
+    el.revive.textContent = 'No ad right now';
+    setTimeout(function () { el.revive.innerHTML = label; }, 1600);
+  });
+};
+dblBtn.onclick = function () {
+  if (G.doubled) return;
+  dblBtn.disabled = true;
+  var dlabel = dblBtn.innerHTML;
+  dblBtn.textContent = 'Loading ad\u2026';
+  PX.rewarded('double').then(function (ok) {
+    if (!ok) {
+      dblBtn.disabled = false;
+      dblBtn.textContent = 'No ad right now';
+      setTimeout(function () { dblBtn.innerHTML = dlabel; }, 1600);
+      return;
+    }
+    dblBtn.innerHTML = dlabel;
+    G.doubled = true;
+    G.coins += G.levelCoins; G.earned += G.levelCoins;
+    pickSkin(); hudCoins(); saveNow();
+    dblBtn.style.opacity = '0.45';
+    el.winSub.textContent = '+' + (G.levelCoins * 2) + ' coins  \u00B7  doubled!';
+    SFX.mul();
+  });
+};
+el.next.onclick = function () {
+  hide(el.win);
+  // Interstitial only between levels, and only every third clear.
+  if (G.clears % 3 === 0) {
+    PX.interstitial().then(function () { startLevel(false); });
+  } else {
+    startLevel(false);
+  }
+};
+
+/* ───────────────────────── step ───────────────────────── */
+function step(dt) {
+  var i, b;
+
+  if (G.state === 'run') {
+    runT += dt;
+
+    if (tipT > 0) {
+      tipT -= dt;
+      if (tipT <= 0) el.tip.style.opacity = '0';
+    }
+
+    // steering
+    if (keyL) player.tx = Math.max(-MAXX, player.tx - dt * 7);
+    if (keyR) player.tx = Math.min(MAXX, player.tx + dt * 7);
+    player.x += (player.tx - player.x) * 0.18;
+
+    // speed
+    if (boostT > 0) { boostT -= dt; }
+    var target = baseSpeed * (boostT > 0 ? 1.45 : 1);
+    speed += (target - speed) * 0.08;
+    player.z += speed * dt;
+
+    // camera
+    camX += (player.x * 0.55 - camX) * 0.12;
+    camZ = player.z - 7.5;
+
+    // footsteps — rate and volume follow the crowd
+    stepT -= dt;
+    if (stepT <= 0) {
+      var cc = Math.min(CROWD_CAP, G.count);
+      stepT = 0.30 - Math.min(0.14, cc * 0.0022) - (boostT > 0 ? 0.04 : 0);
+      SFX.step(Math.min(0.26, 0.05 + cc * 0.0035));
+    }
+
+    // beats
+    for (i = 0; i < beats.length; i++) {
+      b = beats[i];
+      b.t = runT;
+      var dz = b.z - player.z;
+
+      if (b.kind === 'gate' && !b.armed && dz < 52) armGate(b);
+
+      if (b.kind === 'coin') {
+        for (var ci = 0; ci < b.coins.length; ci++) {
+          var co = b.coins[ci];
+          co.spin += dt * 6;
+          if (!co.got && player.z >= co.z) {
+            if (Math.abs(player.x - co.x) < 1.0) {
+              co.got = 1;
+              var give = 1 + G.upg.magnet * 2;
+              G.coins += give; G.earned += give;
+              hudCoins(); SFX.coin();
+              projTo(pa, co.x, co.y, co.z);
+              flyCoin(pa.x, pa.y);
+            } else co.got = 2;
+          }
+        }
+        if (!b.done && player.z > b.z + 11) { b.done = true; }
+        continue;
+      }
+
+      if (b.done || player.z < b.z) continue;
+      b.done = true;
+      resolve(b);
+      if (G.state !== 'run') return;
+    }
+
+    if (G.count <= 0) { die(); return; }
+  }
+
+  // crowd follows (also while dying, so the burst looks alive)
+  for (i = 0; i < runners.length; i++) {
+    var r = runners[i], sl = SLOTS[i];
+    var wob = Math.sin(runT * 2.1 + r.ph) * 0.12;
+    var tx = player.x + sl.dx + wob;
+    var tz = player.z + sl.dz;
+    r.x += (tx - r.x) * 0.12;
+    r.z += (tz - r.z) * 0.16;
+    if (r.pop < 1) r.pop = Math.min(1, r.pop + dt * 4.5);
+  }
+  for (i = dying.length - 1; i >= 0; i--) {
+    var d = dying[i];
+    d.life -= dt;
+    d.x += d.vx * dt; d.y += d.vy * dt; d.z += d.vz * dt;
+    d.vy -= 16 * dt;
+    d.rot += d.vr * dt;
+    if (d.life <= 0 || d.y < -2) dying.splice(i, 1);
+  }
+
+  // particles
+  for (i = parts.length - 1; i >= 0; i--) {
+    var p = parts[i];
+    p.life -= dt;
+    p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
+    p.vy -= p.grav * dt;
+    if (p.vr) p.rot += p.vr * dt;
+    if (p.life <= 0) parts.splice(i, 1);
+  }
+  for (i = floats.length - 1; i >= 0; i--) {
+    floats[i].life -= dt;
+    floats[i].y += dt * 2.4;
+    if (floats[i].life <= 0) floats.splice(i, 1);
+  }
+  for (i = flyers.length - 1; i >= 0; i--) {
+    flyers[i].t += dt * 1.9;
+    if (flyers[i].t >= 1) flyers.splice(i, 1);
+  }
+
+  if (shake > 0) shake = Math.max(0, shake - dt * 42);
+}
+
+function resolve(b) {
+  var soft = G.upg.soft;
+  var rate = 0.18 - soft * 0.02;          // 18% → 12% at max
+  var sev, loss, miss;
+
+  if (b.kind === 'gate') {
+    if (!b.armed) armGate(b);
+    var left = player.x < b.split;
+    var side = left ? b.L : b.R;
+    var d;
+    if (side.op === 'add')      d = changeCount(side.v, 'add');
+    else if (side.op === 'sub') d = changeCount(-side.v, 'add');
+    else if (side.op === 'mul') d = changeCount(side.v, 'mul');
+    else                        d = changeCount(side.v, 'div');
+    b.shatter = 1;
+    var px = left ? (b.split - ROAD) / 2 : (b.split + ROAD) / 2;
+    shards(px, 1.0, b.z, side.col);
+    floatTxt(px, 1.6, b.z, (d > 0 ? '+' : '') + d, d >= 0 ? '#6ef09b' : '#ff8c84');
+    if (side.op === 'mul') { SFX.mul(); flash('#ffd76e', 0.18); }
+    else if (d >= 0) SFX.good();
+    else { SFX.bad(); shake = Math.max(shake, 5); }
+    return;
+  }
+
+  if (b.kind === 'hammer') {
+    var hx = hammerX(b, b.t);
+    var gap = Math.abs(player.x - hx);
+    if (gap < 1.45) {
+      loss = Math.max(1, Math.round(G.count * rate));
+      hitCrowd(loss, b.z);
+    } else if (gap < 2.3) nearMiss();
+    return;
+  }
+
+  if (b.kind === 'saw') {
+    var sx = b.side * ROAD * 0.5;
+    var g2 = Math.abs(player.x - sx);
+    if (g2 < 1.5) {
+      loss = Math.max(1, Math.round(G.count * (rate + 0.03)));
+      hitCrowd(loss, b.z);
+    } else if (g2 < 2.3) nearMiss();
+    return;
+  }
+
+  if (b.kind === 'wall') {
+    var wx = wallHoleX(b, b.t);
+    var g3 = Math.abs(player.x - wx);
+    if (g3 > 1.05) {
+      loss = Math.max(2, Math.round(G.count * (rate + 0.07)));
+      hitCrowd(loss, b.z);
+    } else if (g3 > 0.75) nearMiss();
+    return;
+  }
+
+  if (b.kind === 'boost') {
+    boostT = 2.0; SFX.boost(); flash('#6fd8ff', 0.14);
+    return;
+  }
+
+  if (b.kind === 'finish') {
+    var m = Math.abs(player.x) < 1.15 ? 3 : 1.5;
+    finishLevel(m);
+    return;
+  }
+}
+
+function hitCrowd(loss, z) {
+  changeCount(-loss, 'add');
+  SFX.hit();
+  shake = Math.max(shake, 7 + Math.min(7, loss * 0.4));
+  flash('#ff4d4d', 0.14);
+  burst(player.x, 0.8, z, Math.min(18, 6 + loss), '#ff8c84', 6);
+  floatTxt(player.x, 1.8, z, '-' + loss, '#ff8c84');
+  lastHitT = runT;
+}
+function nearMiss() {
+  if (runT - lastHitT < 0.5) return;
+  slowmo = 0.12;
+  SFX.swoosh();
+}
+
+/* ───────────────────────── sky cache ───────────────────────── */
+var groundGrad = null, skyCan = null, skyPad = 0, skyH = 0;
+var HILLS = (function () {
+  var a = [];
+  for (var i = 0; i < 11; i++) {
+    a.push({
+      x: (i / 10) * 2 - 1 + (Math.random() - 0.5) * 0.09,
+      w: 0.13 + Math.random() * 0.26,
+      h: 0.022 + Math.random() * 0.085
+    });
+  }
+  return a;
+})();
+
+// The sky never changes: bake gradient, sun and hills into one wider bitmap and
+// blit it with an x offset for parallax. Saves two gradient fills a frame.
+function buildSky() {
+  skyH = Math.max(2, Math.ceil(HORIZON + 3));
+  skyPad = Math.ceil(W * 0.12) + 40;
+  var cw = Math.ceil(W) + skyPad * 2;
+  skyCan = document.createElement('canvas');
+  skyCan.width = cw; skyCan.height = skyH;
+  var k = skyCan.getContext('2d');
+
+  var g = k.createLinearGradient(0, 0, 0, skyH);
+  g.addColorStop(0, '#132a52');
+  g.addColorStop(0.55, '#2a5a8f');
+  g.addColorStop(1, '#6fa9c9');
+  k.fillStyle = g; k.fillRect(0, 0, cw, skyH);
+
+  var gx = cw * 0.5, r = Math.min(W, H) * 0.3;
+  var gg = k.createRadialGradient(gx, skyH - r * 0.25, 0, gx, skyH - r * 0.25, r);
+  gg.addColorStop(0, 'rgba(255,232,175,0.6)');
+  gg.addColorStop(1, 'rgba(255,232,175,0)');
+  k.fillStyle = gg; k.fillRect(0, 0, cw, skyH);
+
+  k.fillStyle = 'rgba(16,34,58,0.85)';
+  k.beginPath();
+  k.moveTo(-10, skyH);
+  for (var i = 0; i < HILLS.length; i++) {
+    var h = HILLS[i];
+    var cx2 = cw * 0.5 + h.x * cw * 0.5;
+    k.lineTo(cx2 - h.w * W * 0.5, skyH);
+    k.lineTo(cx2, skyH - h.h * H - 2);
+    k.lineTo(cx2 + h.w * W * 0.5, skyH);
+  }
+  k.lineTo(cw + 10, skyH);
+  k.closePath(); k.fill();
+
+  var g2 = ctx.createLinearGradient(0, HORIZON, 0, H);
+  g2.addColorStop(0, '#1d3a2c');
+  g2.addColorStop(1, '#0e1f1a');
+  groundGrad = g2;
+}
+
+/* ───────────────────────── render ───────────────────────── */
+var CROWD_K = 1;
+var drawList = [], drawPool = [], drawN = 0;
+function dpush(d, t, o) {
+  var it = drawPool[drawN];
+  if (!it) { it = { d: 0, t: '', o: null }; drawPool[drawN] = it; }
+  it.d = d; it.t = t; it.o = o;
+  drawList[drawN] = it;
+  drawN++;
+}
+function byDepth(a, c) { return c.d - a.d; }
+
+function render() {
+  var sx = 0, sy = 0;
+  if (shake > 0) {
+    sx = (Math.random() - 0.5) * shake;
+    sy = (Math.random() - 0.5) * shake;
+  }
+  ctx.save();
+  ctx.translate(sx, sy);
+
+  CROWD_K = Math.max(0.7, Math.min(1, 1.12 - Math.min(CROWD_CAP, G.count) * 0.006));
+
+  drawSky();
+  drawRoad();
+
+  // everything that needs depth sorting goes in one list
+  drawN = 0;
+  var i, b;
+
+  for (i = 0; i < beats.length; i++) {
+    b = beats[i];
+    var dz = b.z - camZ;
+    if (b.kind === 'coin') {
+      for (var ci = 0; ci < b.coins.length; ci++) {
+        var co = b.coins[ci];
+        if (co.got === 1) continue;
+        var cdz = co.z - camZ;
+        if (cdz < 0.7 || cdz > FARZ) continue;
+        dpush(cdz, 'coin', co);
+      }
+      continue;
+    }
+    if (dz < -4 || dz > FARZ) continue;
+    if (b.kind === 'gate' && b.done && b.shatter <= 0) continue;
+    dpush(dz, b.kind, b);
+  }
+  for (i = 0; i < runners.length; i++) {
+    dpush(runners[i].z - camZ, 'run', runners[i]);
+  }
+  for (i = 0; i < dying.length; i++) {
+    dpush(dying[i].z - camZ, 'dead', dying[i]);
+  }
+  for (i = 0; i < parts.length; i++) {
+    dpush(parts[i].z - camZ, 'part', parts[i]);
+  }
+  for (i = 0; i < floats.length; i++) {
+    dpush(floats[i].z - camZ, 'float', floats[i]);
+  }
+
+  drawList.length = drawN;
+  drawList.sort(byDepth);
+
+  for (i = 0; i < drawN; i++) {
+    var it = drawList[i];
+    if (it.d < 0.7) continue;
+    switch (it.t) {
+      case 'gate':   drawGate(it.o); break;
+      case 'hammer': drawHammer(it.o); break;
+      case 'saw':    drawSaw(it.o); break;
+      case 'wall':   drawWall(it.o); break;
+      case 'boost':  drawBoost(it.o); break;
+      case 'finish': drawFinish(it.o); break;
+      case 'coin':   drawCoin(it.o); break;
+      case 'run':    drawRunner(it.o, false); break;
+      case 'dead':   drawRunner(it.o, true); break;
+      case 'part':   drawPart(it.o); break;
+      case 'float':  drawFloat(it.o); break;
+    }
+  }
+
+  drawSpeedLines();
+  ctx.restore();
+
+  drawFlyers();
+
+  if (flashT > 0) {
+    ctx.globalAlpha = Math.min(0.55, flashT * 2.2);
+    ctx.fillStyle = flashCol;
+    ctx.fillRect(0, 0, W, H);
+    ctx.globalAlpha = 1;
+  }
+  if (G.state === 'dead') {
+    ctx.fillStyle = 'rgba(10,6,16,0.35)';
+    ctx.fillRect(0, 0, W, H);
+  }
+}
+
+function drawSky() {
+  if (skyCan) {
+    var off = Math.max(-skyPad, Math.min(skyPad, -camX * 9));
+    ctx.drawImage(skyCan, -skyPad + off, 0);
+  }
+  ctx.fillStyle = groundGrad;
+  ctx.fillRect(0, HORIZON, W, H - HORIZON);
+}
+
+function drawRoad() {
+  var near = camZ + 0.7, far = camZ + FARZ;
+
+  // tarmac
+  quad(-ROAD, ROAD, near, far, 0);
+  ctx.fillStyle = '#3a4152';
+  ctx.fill();
+
+  // scrolling bands give the speed read
+  var z0 = Math.floor(camZ / 7) * 7;
+  ctx.fillStyle = 'rgba(255,255,255,0.045)';
+  for (var z = z0; z < far; z += 7) {
+    if (z + 3.5 < near) continue;
+    quad(-ROAD, ROAD, Math.max(near, z), Math.min(far, z + 3.5), 0);
+    ctx.fill();
+  }
+
+  // edge strips
+  ctx.fillStyle = '#e8eef7';
+  quad(-ROAD, -ROAD + 0.24, near, far, 0); ctx.fill();
+  quad(ROAD - 0.24, ROAD, near, far, 0);   ctx.fill();
+
+  // centre dashes
+  ctx.fillStyle = 'rgba(255,255,255,0.33)';
+  for (var zz = z0; zz < far; zz += 7) {
+    if (zz + 3 < near) continue;
+    quad(-0.14, 0.14, Math.max(near, zz), Math.min(far, zz + 3), 0);
+    ctx.fill();
+  }
+
+  // rail posts: the strongest depth cue we have
+  for (var zp = z0; zp < far; zp += 7) {
+    if (zp < near + 1) continue;
+    var a = fogA(zp - camZ) * 0.85;
+    if (a <= 0.02) continue;
+    ctx.globalAlpha = a;
+    ctx.fillStyle = '#8fa3bd';
+    face(-ROAD - 0.62, -ROAD - 0.34, 0, 1.15, zp); ctx.fill();
+    face(ROAD + 0.34, ROAD + 0.62, 0, 1.15, zp);   ctx.fill();
+    ctx.fillStyle = '#d7e3f2';
+    face(-ROAD - 0.66, -ROAD - 0.30, 1.15, 1.3, zp); ctx.fill();
+    face(ROAD + 0.30, ROAD + 0.66, 1.15, 1.3, zp);   ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawRunner(r, isDead) {
+  var y = isDead ? r.y : 0;
+  var p = proj(r.x, y, r.z);
+  if (p.dz < 0.7 || p.dz > 40) return;
+  var s = p.s;
+  var sk = SKINS[G.skin];
+  var scale = isDead ? 1 : (0.35 + 0.65 * r.pop);
+  var bob = isDead ? 0 : Math.abs(Math.sin(runT * 9 + r.ph)) * 0.09;
+  var a = isDead ? Math.max(0, r.life / 0.9) : 1;
+
+  var k = CROWD_K;                     // shrinks as the crowd fills in
+  var bw = 0.26 * k * s * scale;       // body half width
+  var bh = 0.8 * k * s * scale;        // body height
+  var by = p.y - bob * s;
+
+  ctx.globalAlpha = a;
+
+  // shadow
+  ctx.fillStyle = 'rgba(0,0,0,0.26)';
+  ctx.beginPath();
+  ctx.ellipse(p.x, p.y, bw * 1.25, bw * 0.5, 0, 0, 6.2832);
+  ctx.fill();
+
+  if (isDead) {
+    ctx.save();
+    ctx.translate(p.x, by);
+    ctx.rotate(r.rot);
+    ctx.translate(-p.x, -by);
+  }
+
+  // body
+  ctx.fillStyle = r.tint ? sk.a : sk.b;
+  ctx.beginPath();
+  var top = by - bh;
+  if (ctx.roundRect) {
+    ctx.roundRect(p.x - bw, top, bw * 2, bh, bw * 0.75);
+  } else {
+    ctx.rect(p.x - bw, top, bw * 2, bh);
+  }
+  ctx.fill();
+
+  // highlight stripe
+  ctx.fillStyle = r.tint ? sk.b : sk.a;
+  ctx.fillRect(p.x - bw * 0.35, top + bh * 0.25, bw * 0.7, bh * 0.5);
+
+  // head
+  ctx.fillStyle = sk.h;
+  ctx.beginPath();
+  ctx.arc(p.x, top - bw * 0.66, bw * 0.68, 0, 6.2832);
+  ctx.fill();
+
+  // arms
+  var sw = Math.sin(runT * 11 + r.ph) * bw * 0.8;
+  ctx.fillStyle = sk.h;
+  ctx.beginPath(); ctx.arc(p.x - bw - bw * 0.2, top + bh * 0.42 + sw, bw * 0.24, 0, 6.2832); ctx.fill();
+  ctx.beginPath(); ctx.arc(p.x + bw + bw * 0.2, top + bh * 0.42 - sw, bw * 0.24, 0, 6.2832); ctx.fill();
+
+  if (isDead) ctx.restore();
+  ctx.globalAlpha = 1;
+}
+
+function drawGate(b) {
+  if (!b.armed) return;
+  var p = proj(0, 0, b.z);
+  if (p.dz < 1 || p.dz > FARZ) return;
+  var a = fogA(p.dz);
+  if (b.done) a *= Math.max(0, b.shatter);
+  if (a <= 0.02) return;
+  b.shatter -= 0.06;
+
+  var h = 2.7, gapw = 0.1;
+  drawPanel(-ROAD, b.split - gapw, h, b.z, b.L, a);
+  drawPanel(b.split + gapw, ROAD, h, b.z, b.R, a);
+
+  // centre post
+  ctx.globalAlpha = a;
+  ctx.fillStyle = '#e8eef7';
+  face(b.split - 0.08, b.split + 0.08, 0, h, b.z); ctx.fill();
+  ctx.globalAlpha = 1;
+}
+
+function drawPanel(x1, x2, h, z, def, a) {
+  if (!def || x2 - x1 < 0.2) return;
+  ctx.globalAlpha = a * 0.34;
+  ctx.fillStyle = def.col;
+  face(x1, x2, 0, h, z); ctx.fill();
+
+  ctx.globalAlpha = a;
+  ctx.strokeStyle = def.col;
+  var p = proj(0, 0, z);
+  ctx.lineWidth = Math.max(2, p.s * 0.05);
+  face(x1, x2, 0, h, z); ctx.stroke();
+
+  // text
+  var cx = (x1 + x2) / 2;
+  var pt = proj(cx, h * 0.52, z);
+  var fs = Math.max(9, pt.s * 1.05);
+  ctx.font = '900 ' + fs.toFixed(0) + 'px system-ui,-apple-system,Segoe UI,Roboto,sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineWidth = Math.max(2, fs * 0.13);
+  ctx.strokeStyle = 'rgba(4,10,22,0.85)';
+  ctx.strokeText(def.txt, pt.x, pt.y);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillText(def.txt, pt.x, pt.y);
+  ctx.globalAlpha = 1;
+}
+
+function drawHammer(b) {
+  var p = proj(0, 0, b.z);
+  if (p.dz < 1 || p.dz > FARZ) return;
+  var a = fogA(p.dz);
+  var hx = hammerX(b, b.t);
+  ctx.globalAlpha = a;
+
+  // ghost trail shows which way it is sweeping
+  var prev = hammerX(b, b.t - 0.11);
+  ctx.globalAlpha = a * 0.22;
+  ctx.fillStyle = '#ff6b6b';
+  face(prev - 1.25, prev + 1.25, 0.85, 1.95, b.z); ctx.fill();
+
+  ctx.globalAlpha = a;
+  // arm down to the road
+  ctx.fillStyle = '#5b6474';
+  face(hx - 0.14, hx + 0.14, 0, 1.0, b.z); ctx.fill();
+  // head
+  ctx.fillStyle = '#ff6b6b';
+  face(hx - 1.25, hx + 1.25, 0.85, 1.95, b.z); ctx.fill();
+  ctx.fillStyle = '#ffb3ad';
+  face(hx - 1.25, hx + 1.25, 1.72, 1.95, b.z); ctx.fill();
+  ctx.fillStyle = 'rgba(0,0,0,0.3)';
+  face(hx - 0.22, hx + 0.22, 0.85, 1.95, b.z); ctx.fill();
+
+  // shadow on the road
+  var sp = proj(hx, 0, b.z);
+  ctx.fillStyle = 'rgba(0,0,0,0.28)';
+  ctx.beginPath();
+  ctx.ellipse(sp.x, sp.y, 1.25 * sp.s, 0.35 * sp.s, 0, 0, 6.2832);
+  ctx.fill();
+  ctx.globalAlpha = 1;
+}
+
+function drawSaw(b) {
+  var p = proj(0, 0, b.z);
+  if (p.dz < 1 || p.dz > FARZ) return;
+  var a = fogA(p.dz);
+  var sx = b.side * ROAD * 0.5;
+  var c = proj(sx, 1.15, b.z);
+  var R = 1.45 * c.s;
+  ctx.globalAlpha = a;
+
+  var rot = b.t * 7;
+  ctx.fillStyle = '#9aa7ba';
+  ctx.beginPath();
+  for (var i = 0; i < 14; i++) {
+    var ang = rot + i / 14 * 6.2832;
+    var rr = (i % 2 === 0) ? R : R * 0.74;
+    var px = c.x + Math.cos(ang) * rr, py = c.y + Math.sin(ang) * rr * 0.92;
+    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  }
+  ctx.closePath(); ctx.fill();
+
+  ctx.fillStyle = '#596274';
+  ctx.beginPath(); ctx.arc(c.x, c.y, R * 0.42, 0, 6.2832); ctx.fill();
+  ctx.fillStyle = '#ff6b6b';
+  ctx.beginPath(); ctx.arc(c.x, c.y, R * 0.18, 0, 6.2832); ctx.fill();
+
+  // safe-side arrow
+  var ax = -b.side * ROAD * 0.55;
+  var ap = proj(ax, 0.35, b.z);
+  ctx.fillStyle = 'rgba(110,240,155,0.75)';
+  var aw = Math.min(0.7 * ap.s, W * 0.09);
+  ctx.beginPath();
+  ctx.moveTo(ap.x - aw, ap.y - aw * 0.5);
+  ctx.lineTo(ap.x + aw, ap.y - aw * 0.5);
+  ctx.lineTo(ap.x, ap.y + aw * 0.7);
+  ctx.closePath(); ctx.fill();
+  ctx.globalAlpha = 1;
+}
+
+function drawWall(b) {
+  var p = proj(0, 0, b.z);
+  if (p.dz < 1 || p.dz > FARZ) return;
+  var a = fogA(p.dz);
+  var hx = wallHoleX(b, b.t);
+  ctx.globalAlpha = a;
+  ctx.fillStyle = '#7a4a9c';
+  if (hx - 1.0 > -ROAD) { face(-ROAD, hx - 1.0, 0, 2.3, b.z); ctx.fill(); }
+  if (hx + 1.0 < ROAD)  { face(hx + 1.0, ROAD, 0, 2.3, b.z);  ctx.fill(); }
+  ctx.fillStyle = '#b07ad4';
+  if (hx - 1.0 > -ROAD) { face(-ROAD, hx - 1.0, 2.1, 2.3, b.z); ctx.fill(); }
+  if (hx + 1.0 < ROAD)  { face(hx + 1.0, ROAD, 2.1, 2.3, b.z);  ctx.fill(); }
+  // glowing gap markers
+  ctx.fillStyle = '#6ef09b';
+  face(hx - 1.06, hx - 0.96, 0, 2.3, b.z); ctx.fill();
+  face(hx + 0.96, hx + 1.06, 0, 2.3, b.z); ctx.fill();
+  ctx.globalAlpha = 1;
+}
+
+function drawBoost(b) {
+  var p = proj(0, 0, b.z);
+  if (p.dz < 1 || p.dz > FARZ) return;
+  var a = fogA(p.dz);
+  ctx.globalAlpha = a;
+  for (var i = 0; i < 3; i++) {
+    var zz = b.z + i * 1.5;
+    var pulse = 0.4 + 0.6 * Math.abs(Math.sin(b.t * 5 - i * 0.7));
+    ctx.fillStyle = 'rgba(111,216,255,' + (0.3 + pulse * 0.5) + ')';
+    quad(-ROAD + 0.3, ROAD - 0.3, zz, zz + 0.8, 0.01);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawFinish(b) {
+  var p = proj(0, 0, b.z);
+  if (p.dz < 1 || p.dz > FARZ) return;
+  var a = fogA(p.dz);
+  ctx.globalAlpha = a;
+
+  // checker ground
+  var n = 10;
+  for (var i = 0; i < n; i++) {
+    var x1 = -ROAD + (i / n) * ROAD * 2, x2 = -ROAD + ((i + 1) / n) * ROAD * 2;
+    for (var j = 0; j < 3; j++) {
+      ctx.fillStyle = ((i + j) % 2) ? '#f2f5fa' : '#20242e';
+      quad(x1, x2, b.z + j * 1.1, b.z + (j + 1) * 1.1, 0.01);
+      ctx.fill();
+    }
+  }
+  // three lanes
+  var lanes = [
+    { x1: -ROAD, x2: -1.15, t: '\u00D71.5', c: '#6fd8ff' },
+    { x1: -1.15, x2: 1.15,  t: '\u00D73',   c: '#ffd76e' },
+    { x1: 1.15,  x2: ROAD,  t: '\u00D71.5', c: '#6fd8ff' }
+  ];
+  for (var k = 0; k < 3; k++) {
+    drawPanel(lanes[k].x1 + 0.08, lanes[k].x2 - 0.08, 2.9,
+              b.z + 3.4, { txt: lanes[k].t, col: lanes[k].c }, a);
+  }
+  // arch
+  ctx.globalAlpha = a;
+  ctx.fillStyle = '#e8eef7';
+  face(-ROAD - 0.3, -ROAD + 0.1, 0, 3.6, b.z + 3.4); ctx.fill();
+  face(ROAD - 0.1, ROAD + 0.3, 0, 3.6, b.z + 3.4);   ctx.fill();
+  face(-ROAD - 0.3, ROAD + 0.3, 3.4, 3.8, b.z + 3.4); ctx.fill();
+  ctx.globalAlpha = 1;
+}
+
+function drawCoin(co) {
+  var p = proj(co.x, co.y, co.z);
+  if (p.dz < 0.8 || p.dz > FARZ) return;
+  var a = fogA(p.dz) * (co.got === 2 ? 0.25 : 1);
+  var r = 0.34 * p.s;
+  var w = Math.abs(Math.cos(co.spin));
+  ctx.globalAlpha = a;
+  ctx.fillStyle = '#e0a429';
+  ctx.beginPath(); ctx.ellipse(p.x, p.y, Math.max(1, r * w), r, 0, 0, 6.2832); ctx.fill();
+  ctx.fillStyle = '#ffe489';
+  ctx.beginPath(); ctx.ellipse(p.x, p.y, Math.max(1, r * w * 0.66), r * 0.66, 0, 0, 6.2832); ctx.fill();
+  ctx.globalAlpha = 1;
+}
+
+function drawPart(p) {
+  var pr = proj(p.x, p.y, p.z);
+  if (pr.dz < 0.7 || pr.dz > FARZ) return;
+  var a = Math.max(0, p.life / p.max) * fogA(pr.dz);
+  ctx.globalAlpha = a;
+  ctx.fillStyle = p.col;
+  var sz = p.sz * pr.s;
+  if (p.kind === 's') {
+    ctx.save();
+    ctx.translate(pr.x, pr.y);
+    ctx.rotate(p.rot || 0);
+    ctx.fillRect(-sz, -sz * 0.45, sz * 2, sz * 0.9);
+    ctx.restore();
+  } else {
+    ctx.beginPath(); ctx.arc(pr.x, pr.y, Math.max(1, sz), 0, 6.2832); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawFloat(f) {
+  var p = proj(f.x, f.y, f.z);
+  if (p.dz < 0.7 || p.dz > 50) return;
+  var a = Math.max(0, Math.min(1, f.life * 1.6));
+  var fs = Math.max(13, p.s * 0.55);
+  ctx.globalAlpha = a;
+  ctx.font = '900 ' + fs.toFixed(0) + 'px system-ui,-apple-system,Segoe UI,Roboto,sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.lineWidth = Math.max(2, fs * 0.15);
+  ctx.strokeStyle = 'rgba(4,10,22,0.85)';
+  ctx.strokeText(f.txt, p.x, p.y);
+  ctx.fillStyle = f.col;
+  ctx.fillText(f.txt, p.x, p.y);
+  ctx.globalAlpha = 1;
+}
+
+function drawSpeedLines() {
+  var v = (speed - 14) / 16;
+  if (boostT > 0) v += 0.5;
+  if (v <= 0.05) return;
+  v = Math.min(1, v);
+  ctx.globalAlpha = v * 0.3;
+  ctx.strokeStyle = '#cfe8ff';
+  ctx.lineWidth = Math.max(1.5, W * 0.004);
+  for (var i = 0; i < 9; i++) {
+    var t = ((runT * (2.4 + v * 3) + i * 0.37) % 1);
+    var y = HORIZON + t * t * (H - HORIZON);
+    var len = 26 + t * 150 * v;
+    var inset = W * 0.012 + t * W * 0.02;
+    ctx.beginPath(); ctx.moveTo(inset, y); ctx.lineTo(inset, y + len); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(W - inset, y); ctx.lineTo(W - inset, y + len); ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawFlyers() {
+  if (!flyers.length) return;
+  var tx = 42, ty = 30;
+  for (var i = 0; i < flyers.length; i++) {
+    var f = flyers[i], t = f.t;
+    var u = 1 - t;
+    var x = u * u * f.x + 2 * u * t * f.cx + t * t * tx;
+    var y = u * u * f.y + 2 * u * t * f.cy + t * t * ty;
+    var r = 9 * (1 - t * 0.45);
+    ctx.globalAlpha = Math.min(1, (1 - t) * 2.2);
+    ctx.fillStyle = '#e0a429';
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 6.2832); ctx.fill();
+    ctx.fillStyle = '#ffe489';
+    ctx.beginPath(); ctx.arc(x, y, r * 0.62, 0, 6.2832); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+/* ───────────────────────── loop ───────────────────────── */
+var acc = 0, last = 0, firstPaint = false;
+
+function frame(ts) {
+  requestAnimationFrame(frame);
+  if (!last) last = ts;
+  var dt = (ts - last) / 1000;
+  last = ts;
+  if (dt > 0.25) dt = 0.25;
+
+  if (slowmo > 0) slowmo = Math.max(0, slowmo - dt);
+  if (flashT > 0) flashT = Math.max(0, flashT - dt);
+
+  if (!paused) {
+    var scale = slowmo > 0 ? 0.35 : 1;
+    acc += dt * scale;
+    var guard = 0;
+    while (acc >= DT && guard++ < 5) { step(DT); acc -= DT; }
+    if (acc > DT * 5) acc = 0;
+  }
+
+  render();
+
+  if (!firstPaint) {
+    firstPaint = true;
+    PX.firstFrameReady();
+  }
+}
+
+/* ───────────────────────── boot ───────────────────────── */
+function boot() {
+  resize();
+  hudCoins();
+  shownCount = -1; hudCrowd(0);
+  el.lvlN.textContent = G.level;
+
+  // Idle attract scene behind the start panel.
+  beats = buildLevel(G.level);
+  player.x = 0; player.tx = 0; player.z = 0;
+  camZ = -7.5; speed = 11;
+  G.count = Math.max(1, 1 + G.upg.start * 2);
+  runners.length = 0; syncRunners();
+
+  requestAnimationFrame(frame);
+
+  PX.onPause(function () { paused = true; try { AC && AC.suspend(); } catch (e) {} });
+  PX.onResume(function () { paused = false; last = 0; acc = 0; audioResume(); });
+  setAudio(PX.audioEnabled());
+  PX.onAudioChange(setAudio);
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) { paused = true; } else { paused = false; last = 0; acc = 0; }
+  });
+
+  PX.load().then(function (d) {
+    applySave(d);
+    hudCoins();
+    el.lvlN.textContent = G.level;
+    G.count = Math.max(1, 1 + G.upg.start * 2);
+    syncRunners(); shownCount = -1; hudCrowd(0);
+    G.state = 'menu';
+    show(el.start);
+    // Only now is the Play button genuinely live.
+    PX.gameReady();
+  }, function () {
+    G.state = 'menu';
+    show(el.start);
+    PX.gameReady();
+  });
+}
+
+/* Debug hook for local testing only; harmless in production. */
+if (/^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)) {
+  window.__CG = {
+    G: G, player: player, beats: function () { return beats; },
+    steer: function (x) { player.tx = Math.max(-MAXX, Math.min(MAXX, x)); },
+    peek: function () {
+      var out = [];
+      for (var i = 0; i < beats.length; i++) {
+        var b = beats[i];
+        if (b.done || b.z < player.z) continue;
+        var o = { i: i, kind: b.kind, z: +(b.z - player.z).toFixed(1) };
+        if (b.kind === 'gate') { if (!b.armed) armGate(b); o.L = b.L.txt; o.R = b.R.txt; o.split = b.split; }
+        if (b.kind === 'hammer') o.x = +hammerX(b, runT).toFixed(2);
+        if (b.kind === 'saw') o.x = +(b.side * ROAD * 0.5).toFixed(2);
+        if (b.kind === 'wall') o.hole = +wallHoleX(b, runT).toFixed(2);
+        out.push(o);
+        if (out.length >= 4) break;
+      }
+      return { state: G.state, lvl: G.level, count: G.count, coins: Math.round(G.coins),
+               x: +player.x.toFixed(2), z: +player.z.toFixed(1), speed: +speed.toFixed(1), next: out };
+    },
+    // Steer toward the right answer for the next beat; returns what it aimed at.
+    auto: function () {
+      var best = null;
+      for (var i = 0; i < beats.length; i++) {
+        var b = beats[i];
+        if (b.done || b.z <= player.z) continue;
+        best = b; break;
+      }
+      if (!best) return 'none';
+      var d = best.z - player.z;
+      var aim = player.tx, why = best.kind;
+      if (best.kind === 'gate') {
+        if (!best.armed) armGate(best);
+        var goodIsLeft = best.goodLeft;
+        aim = goodIsLeft ? (best.split - ROAD) / 2 : (best.split + ROAD) / 2;
+        why += ' ' + (goodIsLeft ? best.L.txt : best.R.txt);
+      } else if (best.kind === 'hammer') {
+        var pred = Math.sin((runT + d / Math.max(1, speed)) * best.rate + best.ph) * best.amp;
+        aim = pred > 0 ? -2.4 : 2.4;
+      } else if (best.kind === 'saw') {
+        aim = -best.side * ROAD * 0.55;
+      } else if (best.kind === 'wall') {
+        aim = Math.sin((runT + d / Math.max(1, speed)) * best.rate + best.ph) * (ROAD - 1.3);
+      } else if (best.kind === 'coin') {
+        var nc = null;
+        for (var c = 0; c < best.coins.length; c++) {
+          var cc = best.coins[c];
+          if (!cc.got && cc.z > player.z + 0.5) { nc = cc; break; }
+        }
+        aim = nc ? nc.x : player.tx;
+      } else if (best.kind === 'finish') {
+        aim = 0;
+      } else if (best.kind === 'boost') {
+        aim = 0;
+      }
+      player.tx = Math.max(-MAXX, Math.min(MAXX, aim));
+      return why + ' @' + d.toFixed(1) + ' aim ' + aim.toFixed(2);
+    }
+  };
+}
+
+boot();
+
+})();
+
+</script>
+</body>
+</html>
